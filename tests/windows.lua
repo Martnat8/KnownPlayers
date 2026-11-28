@@ -1,5 +1,6 @@
 -- Exercise list opening and Escape through the same frame scripts WoW calls.
 local named, edits, labels, buttons = {}, {}, {}, {}
+local dropdowns = {}
 local function Noop() end
 local frameMethods = setmetatable({}, {__index = function(_, key)
     if key:match("^Set") or key:match("^Register") or key == "EnableMouse" or key == "EnableKeyboard"
@@ -69,6 +70,7 @@ function CreateFrame(kind, name, parent, template)
     local frame = setmetatable({shown = true, scripts = {}, parent = parent}, {__index = frameMethods})
     if name then named[name] = frame end
     if kind == "EditBox" then edits[#edits + 1] = frame end
+    if kind == "DropdownButton" then dropdowns[#dropdowns + 1] = frame end
     if kind == "Button" or kind == "CheckButton" then buttons[#buttons + 1] = frame end
     if kind == "CheckButton" then frame.Text = CreateFrame("FontString") end
     if template == "BasicFrameTemplateWithInset" then
@@ -259,6 +261,8 @@ Confirm()
 assert(not ns.GetRestorePoint("manual") and ns.GetRestorePoint("automatic") == automatic)
 Click("Restore Selected")
 ns.ClearRemovalUndo = function() end
+ns.InvalidateIdentityIndex = Noop
+ns.PruneUnlinkedBattleNetData = Noop
 ns.RefreshKnownNameplates = function() error("Synthetic refresh failure") end
 local refreshLists = ns.RefreshPlayerListWindows
 ns.RefreshPlayerListWindows = function() end
@@ -269,6 +273,28 @@ assert(HasLabel("Backup restored. Some views could not refresh."))
 Click("Delete Restore Point")
 Confirm()
 assert(not ns.GetRestorePoint("automatic") and Button("Delete Restore Point").enabled == false)
+
+-- After a partial automatic restore, the UI selects the original point for the next section.
+KnownPlayersDB.players[firstKey] = historyRecord
+local source = assert(ns.CreateRestorePoint("automatic", "Before replacing", {players = true, npcs = true}))
+KnownPlayersDB.players = {}
+Click("Export")
+Click("Restore Points")
+local historyCheck = Button("Player history")
+historyCheck:SetChecked(false)
+historyCheck.scripts.OnClick(historyCheck)
+Click("Restore Selected")
+Confirm()
+assert(ns.GetRestorePoint("restoreSource") == source and not KnownPlayersDB.players[firstKey])
+local restoreDropdown = dropdowns[#dropdowns]
+assert(restoreDropdown.selectionText():find("Original restore point", 1, true))
+local npcCheck = Button("Saved NPCs")
+npcCheck:SetChecked(false)
+npcCheck.scripts.OnClick(npcCheck)
+Click("Restore Selected")
+Confirm()
+assert(KnownPlayersDB.players[firstKey].note == "Synthetic draft")
+KnownPlayersDB.players = {}
 
 local conversionCalls = 0
 ns.RefreshKnownNameplates = function() end

@@ -131,20 +131,65 @@ assert(ns.UndoLastRemoval() and ns.FindDirectRecord(MEMBER) == nil)
 local target = "Other-Target-" .. REALM
 local savedTarget = ns.RememberPlayer(target, "trade")
 local buttons, menuOrder = {}, {}
-local menu = {CreateDivider = function() end, CreateTitle = function() end,
-    CreateButton = function(_, label, callback)
-        buttons[label] = callback
-        menuOrder[#menuOrder + 1] = label
-    end}
+local function CreateMenuButton(label, callback)
+    assert(type(callback) == "function")
+    return {label = label, callback = callback}
+end
+
+UNIT_FRAME_DROPDOWN_SUBSECTION_TITLE_INTERACT = "Interagir"
+UNIT_FRAME_DROPDOWN_SUBSECTION_TITLE_OTHER = "Autres options"
+MenuUtil = {
+    GetElementText = function(description) return description.label end,
+    CreateButton = CreateMenuButton,
+    CreateDivider = function() return {isDivider = true} end,
+    CreateTitle = function(label) return {label = label, isTitle = true} end,
+}
+
+local menu = {
+    EnumerateElementDescriptions = function(self) return ipairs(self.entries) end,
+    Insert = function(self, description, index)
+        table.insert(self.entries, index or (#self.entries + 1), description)
+    end,
+    CreateDivider = function(self)
+        self:Insert({})
+    end,
+    CreateTitle = function(self, label)
+        self:Insert({label = label})
+    end,
+    CreateButton = function(self, label, callback)
+        self:Insert(CreateMenuButton(label, callback))
+    end,
+}
+
+local function OpenTargetMenu(entries)
+    buttons, menuOrder = {}, {}
+    menu.entries = entries or {{label = "Autres options"}, {label = "Copier le nom"}}
+    state.MENU_UNIT_TARGET(nil, menu, {unit = "target"})
+    for _, entry in ipairs(menu.entries) do
+        if entry.callback then
+            buttons[entry.label] = entry.callback
+            menuOrder[#menuOrder + 1] = entry.label
+        end
+    end
+end
+
+menu.entries = {}
 state.MENU_UNIT_FRIEND(nil, menu, {name = MEMBER, guid = "Player-Test-2"})
-assert(next(buttons) == nil and ns.GetPlayer(target))
-state.MENU_UNIT_TARGET(nil, menu, {unit = "target"})
+assert(#menu.entries == 0 and next(buttons) == nil and ns.GetPlayer(target))
+local divider = {}
+OpenTargetMenu({{label = "Interagir"}, {label = "Duel"}, divider,
+    {label = "Autres options"}, {label = "Copier le nom"}})
+assert(#menu.entries == 11 and menu.entries[2].label == "Duel" and menu.entries[3].isDivider
+    and menu.entries[4].isTitle and menu.entries[4].label == "KnownPlayers"
+    and menu.entries[5].label == "View Player History" and menu.entries[8].label == "Forget Player"
+    and menu.entries[9] == divider and menu.entries[10].label == "Autres options")
 assert(table.concat(menuOrder, ", ") == "View Player History, Remember Player, Add to Avoid, Forget Player")
 buttons["Remember Player"]()
 assert(ns.GetPlayer(target) == savedTarget and ns.PlayerHasCategory(savedTarget, "manual")
     and ns.PlayerHasCategory(savedTarget, "trade"))
-buttons, menuOrder = {}, {}
-state.MENU_UNIT_TARGET(nil, menu, {unit = "target"})
+OpenTargetMenu()
+assert(#menu.entries == 7 and menu.entries[4].label == "KnownPlayers"
+    and menu.entries[5].label == "View Player History")
 assert(table.concat(menuOrder, ", ") == "View Player History, Add to Avoid, Forget Player")
 buttons["Forget Player"]()
 assert(ns.GetPlayer(target) == nil and ns.GetPlayer(MEMBER))
@@ -158,15 +203,28 @@ assert(red[1] == 1 and red[2] < 0.3 and red[3] < 0.3)
 assert(ns.SetPlayerAvoided("guid:Player-Test-2", current, false))
 assert(ns.PlayerHasCategory(current, "target") and ns.GetNameplateCategory(MEMBER, "Player-Test-2") == "target")
 assert(ns.UndoLastRemoval() and ns.PlayerHasCategory(current, "avoid"))
-buttons, menuOrder = {}, {}
-state.MENU_UNIT_TARGET(nil, menu, {unit = "target"})
+OpenTargetMenu()
 assert(table.concat(menuOrder, ", ") == "Remember Player, Add to Avoid")
 buttons["Add to Avoid"]()
 assert(ns.GetNameplateCategory(target) == "avoid" and #ns.GetCategoryPlayers("avoid") == 2)
-state.MENU_UNIT_TARGET(nil, menu, {unit = "target"})
+OpenTargetMenu()
 buttons["Remove from Avoid"]()
 assert(not ns.GetPlayer(target))
 assert(ns.UndoLastRemoval() and ns.GetNameplateCategory(target) == "avoid")
+
+-- Removing the last Avoid mark preserves each kind of personal detail.
+for index, details in ipairs({{note = "Synthetic note"}, {tags = "Synthetic tag"}, {favorite = true}}) do
+    local key = "Avoid-Details-" .. index .. "-" .. REALM
+    local record = ns.RememberPlayer(key, "avoid", NOW - 10)
+    assert(ns.SavePlayerDetails(key, record, details.note, details.tags))
+    if details.favorite then assert(ns.SetPlayerFavorite(key, record, true)) end
+    assert(ns.SetPlayerAvoided(key, record, false))
+    assert(ns.GetPlayer(key) == record, "Removing Avoid discarded a personal detail")
+    assert(record.categories.manual and not record.categories.avoid)
+    assert(record.lastSeen == NOW - 10 and record.categoryFirstSeen.manual == NOW)
+    assert(record.note == details.note and record.tags == details.tags and record.favorite == details.favorite)
+    assert(ns.UndoLastRemoval() and ns.PlayerHasCategory(record, "avoid"))
+end
 
 -- Undo must not transfer a GUID-less Avoid mark to a same-name character.
 local competingKey = "guid:Player-Avoid-2"

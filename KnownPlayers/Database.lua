@@ -885,12 +885,9 @@ local function RemovePlayerCategory(key, category, preserveFavorites)
         if type(record.categoryLastSeen) == "table" then record.categoryLastSeen[category] = nil end
         if type(record.categoryFirstSeen) == "table" then record.categoryFirstSeen[category] = nil end
     end
-    if preserveFavorites and record.favorite and not ns.HasPlayerCategory(record) then
-        record.categories.manual = true
-        record.categoryFirstSeen = record.categoryFirstSeen or {}
-        record.categoryLastSeen = record.categoryLastSeen or {}
-        local stamp = record.lastSeen or time()
-        record.categoryFirstSeen.manual, record.categoryLastSeen.manual = stamp, stamp
+    local preserveDetails = category == "avoid" and (record.favorite or TrimmedText(record.note) or TrimmedText(record.tags))
+    if (preserveDetails or (preserveFavorites and record.favorite)) and not ns.HasPlayerCategory(record) then
+        MarkPlayerCategory(record, "manual", preserveDetails and time() or record.lastSeen or time())
     end
     if not next(record.categories) and not ns.HasStoredPlayerCategory(record)
         and not (preserveFavorites and record.preservedGuildDetails) then

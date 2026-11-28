@@ -455,9 +455,19 @@ function ns.ApplyBackup(snapshot, selection, mode, localBackup)
     local scans = plan.settings and ns.GetInitialTrackingScans(plan.settings) or {}
     local checkpoint = {settings = plan.settings ~= nil, players = plan.players ~= nil or #scans > 0,
         npcs = plan.npcs ~= nil}
+    local retainSource = false
+    if localBackup and snapshot == ns.GetRestorePoint("automatic") then
+        for key in pairs(ALL_SECTIONS) do
+            if snapshot.sections[key] ~= nil and not plan[key] then
+                retainSource = true
+                break
+            end
+        end
+    end
     local reason = localBackup and "Before restoring a backup" or "Before importing"
     local point, message = ns.CreateRestorePoint("automatic", reason, checkpoint)
     if not point then return nil, "Could not create a restore point. " .. message end
+    if retainSource then KnownPlayersDB.restorePoints.restoreSource = snapshot end
 
     if plan.players then
         KnownPlayersDB.players = plan.players.records

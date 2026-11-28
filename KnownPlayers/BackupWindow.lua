@@ -6,7 +6,7 @@ local SECTIONS = {
     {key = "players", label = "Player history", x = 158},
     {key = "npcs", label = "Saved NPCs", x = 332},
 }
-local POINT_TYPES = {"manual", "automatic"}
+local POINT_TYPES = {"manual", "automatic", "restoreSource"}
 local CONFIRM_RESTORE = "KNOWNPLAYERS_RESTORE_BACKUP"
 local CONFIRM_DELETE = "KNOWNPLAYERS_DELETE_RESTORE_POINT"
 local CONFIRM_CONVERT = "KNOWNPLAYERS_CONVERT_PLAYER_NAMES"
@@ -132,8 +132,9 @@ local function BackupDate(created)
     return "Date unavailable"
 end
 
-local function PointLabel(point)
+local function PointLabel(point, kind)
     if not point then return "No restore points" end
+    if kind == "restoreSource" then return "Original restore point  ·  " .. BackupDate(point.created) end
     return (ns.SafeString(point.reason) or "Manual backup") .. "  ·  " .. BackupDate(point.created)
 end
 
@@ -175,8 +176,10 @@ local function BuildRestorePage(page)
     local function RefreshPoint()
         local point = ns.GetRestorePoint(selectedPoint)
         if not point then
-            selectedPoint = ns.GetRestorePoint("manual") and "manual" or "automatic"
-            point = ns.GetRestorePoint(selectedPoint)
+            for _, kind in ipairs(POINT_TYPES) do
+                point = ns.GetRestorePoint(kind)
+                if point then selectedPoint = kind; break end
+            end
         end
         SetSections(checks, point and point.sections)
         dropdown:GenerateMenu()
@@ -184,12 +187,12 @@ local function BuildRestorePage(page)
         RefreshSelection()
     end
 
-    dropdown:SetSelectionText(function() return PointLabel(ns.GetRestorePoint(selectedPoint)) end)
+    dropdown:SetSelectionText(function() return PointLabel(ns.GetRestorePoint(selectedPoint), selectedPoint) end)
     dropdown:SetupMenu(function(_, menu)
         for _, kind in ipairs(POINT_TYPES) do
             local point = ns.GetRestorePoint(kind)
             if point then
-                menu:CreateRadio(PointLabel(point), function(value) return selectedPoint == value end,
+                menu:CreateRadio(PointLabel(point, kind), function(value) return selectedPoint == value end,
                     function(value) selectedPoint = value; RefreshPoint() end, kind)
             end
         end
@@ -219,14 +222,21 @@ local function BuildRestorePage(page)
         end)
     end)
     Apply = Button(page, "Restore Selected", 140, 18, -224, function()
-        local point = ns.GetRestorePoint(selectedPoint)
-        if point then ApplyAndReport(point, Selected(checks), "replace", true, status, RefreshPoint) end
+        local kind = selectedPoint
+        local point = ns.GetRestorePoint(kind)
+        if not point then return end
+        ApplyAndReport(point, Selected(checks), "replace", true, status, function()
+            if kind == "automatic" and ns.GetRestorePoint("restoreSource") == point then
+                selectedPoint = "restoreSource"
+            end
+            RefreshPoint()
+        end)
     end)
     Delete = Button(page, "Delete Restore Point", 152, 364, -224, function()
         local kind = selectedPoint
         local point = ns.GetRestorePoint(kind)
         if not point then return end
-        StaticPopup_Show(CONFIRM_DELETE, PointLabel(point), nil, function()
+        StaticPopup_Show(CONFIRM_DELETE, PointLabel(point, kind), nil, function()
             local deleted = ns.DeleteRestorePoint(kind, point)
             RefreshPoint()
             status:SetText(deleted and "Restore point deleted." or "The restore point changed before it could be deleted.")

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Move KnownPlayers player portrait actions below Interact, with their own divider and heading.
+- Keep notes, tags, and favorites in Manually Remembered when removing a player's last Avoid mark.
+- Keep the original automatic restore point available after restoring only some of its sections.
+
 ## [0.5.3b12] - 2026-11-27
 
 - Rename the Manually Added categories to Manually Remembered.

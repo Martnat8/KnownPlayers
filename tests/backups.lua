@@ -408,6 +408,7 @@ avoided.note = "Synthetic Avoid note"
 local avoidBackup = assert(ns.ReadBackup(assert(ns.ExportBackup({players = true, settings = true}))))
 assert(avoidBackup.sections.players.records[avoidedKey].categories.avoid)
 assert(avoidBackup.sections.settings.trackAvoid)
+assert(ns.SavePlayerDetails(avoidedKey, avoided, nil, nil))
 assert(ns.SetPlayerAvoided(avoidedKey, avoided, false) and not ns.GetPlayer(avoidedKey))
 assert(ns.ApplyBackup(avoidBackup, {players = true}, "merge", false))
 assert(ns.PlayerHasCategory(ns.GetPlayer(avoidedKey), "avoid") and ns.GetPlayer(avoidedKey).note == "Synthetic Avoid note")
@@ -467,5 +468,31 @@ assert(restored.guid == convertedGUID and restored.note == "Synthetic note" and 
 assert(ns.PlayerHasCategory(restored, "manual") and restored.categoryFirstSeen.manual == NOW - 10)
 assert(ns.GetPlayer(transportKey).realm == "CAMWOW1" and ns.GetPlayer(disputedKey).note == "Unverified name")
 assert(KnownPlayersDB.bnetCharacters["Synthetic#0000"][legacyKey].guid == convertedGUID)
+
+-- Recover the settings and player history from an automatic point in two actions.
+KnownPlayersDB.restorePoints = nil
+KnownPlayersSettings.showMinimapButton = false
+KnownPlayersSettings.trackGroup.party = true
+local emptyHistory = {version = 1, created = NOW, sections = {
+    settings = {showMinimapButton = true, trackGroup = {party = false}}, players = {records = {}},
+}}
+assert(ns.ApplyBackup(emptyHistory, {settings = true, players = true}, "replace", false))
+local source = assert(ns.GetRestorePoint("automatic"))
+assert(not ns.GetRestorePoint("manual") and not ns.GetPlayer(legacyKey))
+NOW = NOW + 60
+assert(ns.ApplyBackup(source, {settings = true}, "replace", true))
+assert(KnownPlayersSettings.showMinimapButton == false and not ns.GetPlayer(legacyKey))
+local recovery = assert(ns.GetRestorePoint("restoreSource"), "Partial restore discarded its player history")
+assert(recovery == source and KnownPlayersDB.restorePoints.restoreSource == source)
+assert(recovery.sections.players.records[legacyKey].note == "Synthetic note")
+local beforeSettings = ns.GetRestorePoint("automatic")
+assert(beforeSettings.created == NOW and recovery.created == NOW - 60)
+assert(beforeSettings.sections.settings.showMinimapButton == true)
+-- Re-enabling party tracking also needs a new players checkpoint.
+assert(beforeSettings.sections.players and not beforeSettings.sections.players.records[legacyKey])
+assert(ns.ApplyBackup(recovery, {players = true}, "replace", true))
+assert(ns.GetPlayer(legacyKey).note == "Synthetic note" and KnownPlayersSettings.showMinimapButton == false)
+assert(ns.GetRestorePoint("restoreSource") == recovery)
+assert(ns.DeleteRestorePoint("restoreSource", recovery) and not ns.GetRestorePoint("restoreSource"))
 
 io.write("Backup and restore checkpoints, portable sections, merge conflicts, and invalid imports passed.\n")

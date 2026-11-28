@@ -32,6 +32,26 @@ local function Refresh()
     if ns.RefreshPlayerListWindows then ns.RefreshPlayerListWindows() end
 end
 
+local function FindInteractInsertionIndex(rootDescription)
+    local interactTitle = UNIT_FRAME_DROPDOWN_SUBSECTION_TITLE_INTERACT
+    local otherTitle = UNIT_FRAME_DROPDOWN_SUBSECTION_TITLE_OTHER
+    if interactTitle and otherTitle and MenuUtil and MenuUtil.GetElementText and MenuUtil.CreateButton
+        and MenuUtil.CreateDivider and MenuUtil.CreateTitle
+        and rootDescription.EnumerateElementDescriptions and rootDescription.Insert then
+        local inInteract, previousText
+        for index, description in rootDescription:EnumerateElementDescriptions() do
+            local label = ns.SafeString(MenuUtil.GetElementText(description))
+            if label == interactTitle then
+                inInteract = true
+            elseif inInteract and label == otherTitle then
+                -- Blizzard inserts a divider immediately before Other Options.
+                return previousText and index or index - 1
+            end
+            previousText = label
+        end
+    end
+end
+
 local function AddPlayerMenu(menuTag, rootDescription, contextData)
     if not KnownPlayersDB or not KnownPlayersSettings then return end
     -- Blizzard uses MENU_UNIT_PLAYER for player portraits on some builds,
@@ -52,15 +72,32 @@ local function AddPlayerMenu(menuTag, rootDescription, contextData)
     end
 
     local savedKey, savedRecord = FindSavedKey(key, guid)
-    rootDescription:CreateDivider()
-    rootDescription:CreateTitle("KnownPlayers")
+    local insertAt = FindInteractInsertionIndex(rootDescription)
+    if insertAt then
+        rootDescription:Insert(MenuUtil.CreateDivider(), insertAt)
+        rootDescription:Insert(MenuUtil.CreateTitle("KnownPlayers"), insertAt + 1)
+        insertAt = insertAt + 2
+    else
+        rootDescription:CreateDivider()
+        rootDescription:CreateTitle("KnownPlayers")
+    end
+
+    local function AddButton(label, callback)
+        if insertAt then
+            rootDescription:Insert(MenuUtil.CreateButton(label, callback), insertAt)
+            insertAt = insertAt + 1
+        else
+            rootDescription:CreateButton(label, callback)
+        end
+    end
+
     if savedKey then
-        rootDescription:CreateButton("View Player History", function()
+        AddButton("View Player History", function()
             if ns.GetPlayer(savedKey) == savedRecord then ns.OpenPlayerHistory(savedKey, CurrentUnit()) end
         end)
     end
     if not ns.PlayerHasCategory(savedRecord, "manual") then
-        rootDescription:CreateButton("Remember Player", function()
+        AddButton("Remember Player", function()
             if savedKey and ns.GetPlayer(savedKey) ~= savedRecord then return end
             local currentUnit = CurrentUnit()
             if not (guid or currentUnit) or not ns.RememberPlayer(key, "manual", nil, guid, realm, currentUnit) then return end
@@ -74,7 +111,7 @@ local function AddPlayerMenu(menuTag, rootDescription, contextData)
 
     local avoided = ns.PlayerHasCategory(savedRecord, "avoid")
     local avoidLabel = ns.GetPlayerCategoryLabel("avoid")
-    rootDescription:CreateButton((avoided and "Remove from " or "Add to ") .. avoidLabel, function()
+    AddButton((avoided and "Remove from " or "Add to ") .. avoidLabel, function()
         if savedKey then
             ns.SetPlayerAvoided(savedKey, savedRecord, not avoided)
         else
@@ -85,7 +122,7 @@ local function AddPlayerMenu(menuTag, rootDescription, contextData)
         end
     end)
     if savedKey then
-        rootDescription:CreateButton("Forget Player", function()
+        AddButton("Forget Player", function()
             if ns.GetPlayer(savedKey) == savedRecord and ns.ForgetPlayer(savedKey, true) then
                 Refresh()
             end

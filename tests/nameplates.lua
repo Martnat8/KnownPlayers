@@ -54,6 +54,8 @@ local function Label()
     function label:GetFont() return self.font, self.size, self.flags end
     function label:SetFont(font, size, flags) self.font, self.size, self.flags = font, size, flags end
     function label:GetFontHeight() return self.height or self.size end
+    function label:GetHeight() return self.height end
+    function label:SetHeight(height) self.height = height end
     function label:SetSmoothScaling(enabled) self.smoothScaling = enabled end
     function label:GetText() return self.text end
     function label:SetText(text) self.text = text end
@@ -65,6 +67,7 @@ local function Label()
     function label:SetPoint(position, anchor, relativePoint, x, y)
         self.point, self.anchor, self.relativePoint, self.x, self.y = position, anchor, relativePoint, x, y
     end
+    function label:GetPoint() return self.point, self.anchor, self.relativePoint, self.x, self.y end
     function label:SetSize(width, height) self.width, self.textureHeight = width, height end
     function label:ClearAllPoints() self.point, self.anchor = nil, nil end
     function label:SetTextColor(...) self.color = {...} end
@@ -137,6 +140,9 @@ KnownPlayersSettings = {npcHealthBarMode = "never", npcNameDisplayMode = "first"
 local pooled = UnitFrame()
 pooled.alpha, pooled.name.alpha = 0.8, 0.5
 pooled.name.height = 18
+pooled.HealthBarsContainer = Label()
+pooled.HealthBarsContainer:SetHeight(14)
+pooled.name:SetPoint("BOTTOMLEFT", pooled.HealthBarsContainer, "TOPLEFT", 4, 2)
 local nativeIcon = Label()
 pooled.SoftTargetFrame = {Icon = nativeIcon}
 local first, second = Plate(), Plate()
@@ -150,6 +156,8 @@ local firstName, firstTitle = unpack(first.labels)
 assert(firstName.text == "First" and firstTitle.text == "<Auctioneer>")
 assert(firstName.shown and firstTitle.shown and firstName.smoothScaling and firstTitle.smoothScaling)
 assert(firstName.owner == first and firstName.anchor == pooled.name)
+Approx(firstName.y, -14, "NPC name fills the hidden bar's space")
+assert(firstTitle.anchor == firstName and firstTitle.relativePoint == "BOTTOM")
 assert(pooled.alpha == 0)
 local interactionIcon = assert(first.interactionIcon, "hidden health bar lost the NPC's interaction icon")
 assert(interactionIcon.shown and interactionIcon.cursor == "loot" and nativeIcon.shown)
@@ -175,6 +183,13 @@ Approx(interactionIcon.width, 16, "interaction icon follows the nameplate scale"
 Approx(interactionIcon.alpha, firstName.alpha, "interaction icon follows the name opacity")
 Approx(firstTitle.scale, 0.8, "title scale updated during the display frame")
 Approx(firstTitle.textScale, 0.9, "text scale updated during the display frame")
+pooled.HealthBarsContainer.engineScale = 0.7
+ns.RefreshKnownNameplates()
+Approx(firstName.y, -17.5, "bar height is converted to the name's scale")
+pooled.HealthBarsContainer:SetHeight(inaccessible)
+ns.RefreshKnownNameplates()
+Approx(firstName.y, 0, "unreadable bar height keeps the native name position")
+pooled.HealthBarsContainer:SetHeight(14)
 pooled.name.engineScale = inaccessible
 Tick()
 Approx(firstName.scale, 1, "unreadable scale falls back safely")
@@ -204,9 +219,13 @@ Event("NAME_PLATE_UNIT_ADDED", "nameplate2")
 local secondName = second.labels[1]
 assert(secondName.owner == second and secondName.shown and secondName.text == "Second")
 assert(not firstName.shown and #second.labels == 1 and not second.interactionIcon)
+pooled.name:SetPoint("LEFT", pooled.HealthBarsContainer, "LEFT", 4, 0)
+ns.RefreshKnownNameplates()
+Approx(secondName.y, 0, "an NPC name already inside the bar does not drop")
 
 -- Moving straight to a new outer plate without remove also restores and rebinds.
 second.unitToken, second.UnitFrame = nil, nil
+pooled.name:SetPoint("BOTTOMLEFT", pooled.HealthBarsContainer, "TOPLEFT", 4, 2)
 Bind(first, pooled, "nameplate3", one)
 nativeIcon:SetShown(true)
 plates = {first}
@@ -405,6 +424,8 @@ Approx(combatNPC.labels[1].alpha, 0.9, "NPC label follows the post-combat fade")
 -- In Combat eases the bars out without fading the names or leaking alpha on reuse.
 KnownPlayersSettings.playerHealthBarMode, KnownPlayersSettings.npcHealthBarMode = "combat", "combat"
 npcFrame.protected = false
+npcFrame.healthBar:SetHeight(10)
+npcFrame.name:SetPoint("BOTTOM", npcFrame.healthBar, "TOP", 0, 2)
 npcFrame.SoftTargetFrame = {Icon = Label()}
 two.cursor = "loot"
 plates = {combatPlayer, combatNPC}
@@ -435,9 +456,11 @@ Approx(playerFrame.alpha, 0.325, "player bar halfway through the fade")
 Approx(npcFrame.alpha, 0.45, "NPC bar halfway through the fade")
 Approx(combatPlayer.labels[1].alpha, 0.65, "player name stays visible through the fade")
 Approx(combatNPC.labels[1].alpha, 0.9, "NPC name stays visible through the fade")
+Approx(combatNPC.labels[1].y, -5, "NPC name lowers as the bar fades")
 assert(not combatNPC.interactionIcon, "the interaction icon stays native while the bar fades")
 Tick(0.125)
 assert(playerFrame.alpha == 0 and npcFrame.alpha == 0)
+Approx(combatNPC.labels[1].y, -10, "NPC name reaches the lowered position")
 assert(combatNPC.interactionIcon.shown and combatNPC.interactionIcon.cursor == "loot")
 
 combat = true
@@ -796,6 +819,136 @@ do
     assert(not selected.labels[1].shown and reused.alpha == 1, "reject a replaced UnitFrame")
     units.target = nil
     UnitIsUnit, ns.IsKnownOrAssociated = originalCompare, originalIsKnown
+end
+
+-- Chat badges use both sides and open a local bubble only for the bound speaker.
+do
+    local plate, frame = Plate(), UnitFrame()
+    local speaker = {name = "Familiar Player", player = true, guid = "Player-Chat-1"}
+    local record = {categories = {generalChat = true, tradeChat = true, yell = true}}
+    local unit = "nameplateSpeaker"
+    Bind(plate, frame, unit, speaker)
+    plates = {plate}
+    local buttons, bubble = {}, nil
+    local originalCreateFrame, originalTime, originalUIParent = CreateFrame, time, UIParent
+    local now, expires = 100, 130
+    time = function() return now end
+    UIParent = Label()
+    CreateFrame = function(kind, _, parent)
+        local widget = Label()
+        widget.parent = parent
+        function widget:SetFrameStrata() end
+        function widget:RegisterForClicks() end
+        function widget:EnableMouse(enabled) self.mouseEnabled = enabled end
+        function widget:SetNormalTexture(texture) self.texture = texture end
+        function widget:SetScript(script, callback) self[script] = callback end
+        function widget:Show() self.shown = true end
+        if kind == "Button" then
+            buttons[#buttons + 1] = widget
+        else
+            bubble = widget
+            function widget:SetClampedToScreen() end
+            function widget:SetBackdrop() end
+            function widget:SetBackdropColor() end
+            function widget:SetBackdropBorderColor() end
+            function widget:CreateFontString()
+                local body = Label()
+                function body:SetWordWrap() end
+                function body:SetNonSpaceWrap() end
+                function body:GetStringHeight() return 12 end
+                function body:GetUnboundedStringWidth() return 96 end
+                function body:SetWidth(width) self.width = width end
+                return body
+            end
+        end
+        return widget
+    end
+    ns.GetRecentChatMessage = function(guid, category)
+        if guid ~= speaker.guid or now >= expires then return end
+        if category == "tradeChat" then return "Trade |Hitem:1|h[Sample]|h", expires end
+        if category == "generalChat" then return "General line", expires end
+    end
+    ns.FindDirectRecord = function(_, guid)
+        if guid == speaker.guid then return record end
+    end
+    KnownPlayersSettings.knownOnlyNameplates = false
+    KnownPlayersSettings.nameplatesClickable = false
+    KnownPlayersSettings.chatBadgesClickable = true
+    KnownPlayersSettings.trackGeneralChat, KnownPlayersSettings.trackTradeChat, KnownPlayersSettings.trackYells = true, true, true
+    ns.RefreshKnownNameplates()
+    local label = assert(plate.labels[1])
+    assert(label.shown and label.text == speaker.name)
+    local general, trade, yell = unpack(buttons)
+    assert(general.parent == UIParent and trade.parent == UIParent and yell.parent == UIParent)
+    assert(general.texture:find("INV_Letter_15", 1, true) and general.relativePoint == "LEFT" and general.anchor == label)
+    assert(trade.texture:find("INV_Misc_Coin_01", 1, true) and trade.relativePoint == "RIGHT" and trade.anchor == label)
+    assert(yell.texture:find("Ability_Warrior_BattleShout", 1, true) and yell.relativePoint == "LEFT" and yell.anchor == general)
+    assert(general.mouseEnabled and trade.mouseEnabled and not yell.mouseEnabled)
+    plate.engineScale, frame.name.engineScale = 0.8, 0.6
+    function plate:GetEffectiveAlpha() return 0.5 end
+    Tick()
+    Approx(general.scale, 0.8, "root badge follows the plate scale")
+    Approx(general.alpha, 0.5, "root badge follows the plate fade")
+    trade:OnClick()
+    assert(bubble.shown and bubble.anchor == label and bubble.body.text == "Trade [Sample]" and not bubble.mouseEnabled)
+    general:OnClick()
+    now = 105
+    Tick()
+    assert(not bubble.shown and bubble.body.text == "")
+    general:OnClick()
+    assert(bubble.shown and bubble.body.text == "General line")
+    behind[unit] = true
+    Event("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", unit, true)
+    assert(not bubble.shown and not general.shown and not trade.shown)
+    behind[unit] = false
+    Event("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", unit, false)
+    assert(frame.alpha == 1 and frame.name.alpha == 0)
+    frame.name.alpha = 1
+    redrawName(frame)
+    assert(frame.name.alpha == 0 and label.shown)
+
+    KnownPlayersSettings.knownOnlyNameplates = true
+    KnownPlayersSettings.trackGeneralChat = false
+    KnownPlayersSettings.trackTradeChat = false
+    ns.RefreshKnownNameplates()
+    assert(frame.alpha == 0 and label.shown and label.text == "Familiar")
+    assert(general.shown and trade.shown and general.category == "yell" and trade.category == "yell" and not yell.shown)
+    assert(general.relativePoint == "LEFT" and trade.relativePoint == "RIGHT")
+
+    KnownPlayersSettings.trackGeneralChat = true
+    KnownPlayersSettings.nameplatesClickable = true
+    KnownPlayersSettings.chatBadgesClickable = false
+    ns.RefreshKnownNameplates()
+    assert(general.shown and not general.mouseEnabled)
+    general:OnClick()
+    assert(not bubble.shown)
+    KnownPlayersSettings.chatBadgesClickable = true
+    KnownPlayersSettings.nameplatesClickable = false
+    ns.RefreshKnownNameplates()
+    assert(general.mouseEnabled)
+    general:OnClick()
+    assert(bubble.shown)
+
+    local originalIsKnown = ns.IsKnownOrAssociated
+    KnownPlayersSettings.trackYells = false
+    ns.RefreshKnownNameplates()
+    assert(label.shown and general.mouseEnabled and trade.mouseEnabled
+        and general.category == "generalChat" and trade.category == "generalChat")
+    trade:OnClick()
+    assert(bubble.shown and bubble.body.text == "General line")
+    ns.IsKnownOrAssociated = function() return false end
+    record.categories = {}
+    ns.RefreshKnownNameplates()
+    assert(not general.shown and not trade.shown and not bubble.shown)
+    ns.IsKnownOrAssociated = originalIsKnown
+
+    Bind(plate, frame, unit, {name = "Unmarked Player", player = true})
+    KnownPlayersSettings.knownOnlyNameplates = false
+    ns.RefreshKnownNameplates()
+    assert(not label.shown and not bubble.shown and frame.alpha == 1 and frame.name.alpha == 1)
+    KnownPlayersSettings.trackGeneralChat, KnownPlayersSettings.trackYells = false, false
+    ns.FindDirectRecord, ns.GetRecentChatMessage = nil, nil
+    CreateFrame, time, UIParent = originalCreateFrame, originalTime, originalUIParent
 end
 
 -- Accept the client's float round-trip while rolling back significant changes.

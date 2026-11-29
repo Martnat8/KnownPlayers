@@ -30,6 +30,8 @@ local function StartSession(saved, settings)
     UnitIsPlayer = function() return true end
     UnitIsUnit = function(first, second) return first == second end
     UnitFullName = function(unit) return unit == "player" and "Test-Self" or "Other-Target", REALM end
+    InspectUnit = function() end
+    hooksecurefunc = function(name) if name == "InspectUnit" then state.inspectHooked = true end end
     BNConnected = function() return state.connected end
     BNGetNumFriends = function() return #state.friends end
     C_BattleNet = {
@@ -73,6 +75,26 @@ SlashCmdList.KNOWNPLAYERS("dbtest")
 assert(ns.GetPlayer(MEMBER) == original and original.note == "Synthetic note")
 assert(KnownPlayersSettings.categoryRetention.party.enabled == false)
 assert(state.messages[#state.messages]:find("PASS", 1, true))
+
+-- Retiring Inspect stops new encounters and keeps annotated older players accessible.
+local inspectOnly, alsoTraded = "Inspect-Only", "Also-Traded"
+ns, state = StartSession({players = {
+    [inspectOnly] = {categories = {inspect = true}, lastSeen = NOW - 80},
+    [MEMBER] = {categories = {inspect = true}, lastSeen = NOW - 50, note = "Synthetic note",
+        tags = "Synthetic tag", favorite = true},
+    [alsoTraded] = {categories = {inspect = true, trade = true}, lastSeen = NOW - 30, note = "Trade note"},
+}}, {trackInspects = true, categoryRetention = {inspect = {days = 30, enabled = true}},
+    nameplateCategoryColors = {inspect = {1, 1, 1}}, nameplateColorOrder = {"inspect", "target"}})
+assert(not state.inspectHooked and not ns.IsPlayerCategory("inspect"))
+assert(KnownPlayersSettings.trackInspects == nil and not KnownPlayersSettings.categoryRetention.inspect)
+assert(not KnownPlayersSettings.nameplateCategoryColors.inspect)
+for _, category in ipairs(KnownPlayersSettings.nameplateColorOrder) do assert(category ~= "inspect") end
+assert(not ns.HasPlayerCategory(ns.GetPlayer(inspectOnly)) and ns.GetPlayer(inspectOnly).categories.inspect)
+local annotatedInspect = assert(ns.GetPlayer(MEMBER))
+assert(ns.PlayerHasCategory(annotatedInspect, "manual") and annotatedInspect.favorite)
+assert(annotatedInspect.note == "Synthetic note" and annotatedInspect.tags == "Synthetic tag")
+assert(annotatedInspect.lastSeen == NOW - 50 and annotatedInspect.categoryLastSeen.inspect == NOW - 50)
+assert(not ns.PlayerHasCategory(ns.GetPlayer(alsoTraded), "manual"))
 
 -- Migrate and revisit a guild, then verify a later departure on that roster.
 ns, state = StartSession({guildRosterClubID = 42, players = {
@@ -311,6 +333,95 @@ local qualifiedWhisper = ns.FindDirectRecord(nil, "Player-Qualified-2")
 assert(qualifiedWhisper and qualifiedWhisper.realm == remoteRealm and qualifiedWhisper.displayName == "Qualified-Player")
 assert(ns.PlayerHasCategory(qualifiedWhisper, "whisper") and not ns.PlayerHasCategory(existing, "whisper"))
 assert(ns.GetPlayer("guid:Player-Qualified-2") == qualifiedWhisper and not ns.GetPlayer(sender .. "-" .. REALM))
+
+-- General uses the built-in channel ID, and each public chat source is opt-in.
+ns, state = StartSession()
+C_ChatInfo = {GetGeneralChannelID = function() return 1 end}
+local function FirePublicChat(event, name, guid, zoneChannelID, channelIndex, text)
+    state:Fire(event, unpack({text or "Synthetic message", name, [7] = zoneChannelID,
+        [8] = channelIndex, [12] = guid}, 1, 12))
+end
+local speakerGUID = "Player-Chat-1"
+FirePublicChat("CHAT_MSG_CHANNEL", MEMBER, speakerGUID, 1, 4)
+FirePublicChat("CHAT_MSG_CHANNEL", MEMBER, speakerGUID, 2, 4)
+FirePublicChat("CHAT_MSG_YELL", MEMBER, speakerGUID)
+assert(ns.CountPlayers() == 0)
+KnownPlayersSettings.trackGeneralChat = true
+FirePublicChat("CHAT_MSG_CHANNEL", MEMBER, speakerGUID, 2, 1)
+FirePublicChat("CHAT_MSG_CHANNEL", SELF, "Player-Chat-2", 1, 4)
+FirePublicChat("CHAT_MSG_CHANNEL", MEMBER, nil, 1, 4)
+FirePublicChat("CHAT_MSG_YELL", MEMBER, speakerGUID)
+assert(ns.CountPlayers() == 0)
+FirePublicChat("CHAT_MSG_CHANNEL", MEMBER, speakerGUID, 1, 4)
+local speaker = assert(ns.FindDirectRecord(MEMBER, speakerGUID))
+assert(ns.CountPlayers() == 1 and ns.PlayerHasCategory(speaker, "generalChat"))
+assert(ns.GetNameplateCategory(MEMBER, speakerGUID) == "generalChat")
+KnownPlayersSettings.trackYells = true
+FirePublicChat("CHAT_MSG_YELL", MEMBER, "Creature-Chat-3")
+assert(not ns.PlayerHasCategory(speaker, "yell"))
+FirePublicChat("CHAT_MSG_YELL", MEMBER, speakerGUID)
+assert(ns.GetPlayer(MEMBER) == speaker and ns.PlayerHasCategory(speaker, "yell"))
+assert(ns.GetNameplateCategory(MEMBER, speakerGUID) == "yell")
+KnownPlayersSettings.trackTradeChat = true
+local traderKey, traderGUID = "Example-Trader-" .. REALM, "Player-Chat-5"
+FirePublicChat("CHAT_MSG_CHANNEL", traderKey, traderGUID, 42, 2) -- Trade Services.
+FirePublicChat("CHAT_MSG_CHANNEL", traderKey, traderGUID, 0, 2) -- A custom channel in slot 2.
+assert(not ns.GetPlayer(traderKey))
+FirePublicChat("CHAT_MSG_CHANNEL", traderKey, traderGUID, 2, 7)
+local trader = assert(ns.GetPlayer(traderKey))
+assert(ns.PlayerHasCategory(trader, "tradeChat") and not ns.PlayerHasCategory(trader, "trade"))
+assert(ns.GetNameplateCategory(traderKey, traderGUID) == "tradeChat")
+FirePublicChat("CHAT_MSG_CHANNEL", traderKey, traderGUID, 2, 7, "Latest synthetic Trade line")
+assert(ns.GetRecentChatMessage(traderGUID, "tradeChat") == "Latest synthetic Trade line")
+assert(ns.GetRecentChatMessage(speakerGUID, "generalChat") == "Synthetic message")
+assert(ns.GetRecentChatMessage(traderGUID, "generalChat") == nil and trader.text == nil)
+local annotatedKey = "Annotated-Yeller-" .. REALM
+FirePublicChat("CHAT_MSG_YELL", annotatedKey, "Player-Chat-4")
+local annotated = assert(ns.GetPlayer(annotatedKey))
+assert(ns.SavePlayerDetails(annotatedKey, annotated, "Synthetic note", nil))
+assert(ns.GetCategoryRetentionSeconds("whisper") == 30)
+for _, category in ipairs({"generalChat", "tradeChat", "yell"}) do
+    assert(ns.GetCategoryRetentionSeconds(category) == 60)
+end
+NOW = NOW + 59
+assert(ns.PruneExpiredPlayers(NOW) == 0 and ns.GetRecentChatMessage(traderGUID, "tradeChat"))
+NOW = NOW + 1
+assert(not ns.GetRecentChatMessage(traderGUID, "tradeChat"))
+ns.PruneRecentChatMessages(NOW)
+assert(ns.PruneExpiredPlayers(NOW) == 4 and not ns.GetPlayer(MEMBER) and not ns.GetPlayer(traderKey))
+assert(ns.GetPlayer(annotatedKey) == annotated and ns.PlayerHasCategory(annotated, "manual")
+    and not ns.PlayerHasCategory(annotated, "yell") and annotated.note == "Synthetic note")
+NOW = NOW - 60
+assert(not ns.GetRecentChatMessage(traderGUID, "tradeChat"), "Expired messages must be discarded from memory")
+
+KnownPlayersSettings.categoryRetention.generalChat = {enabled = true, minutes = 2}
+KnownPlayersSettings.categoryRetention.tradeChat = {enabled = true, seconds = 30}
+KnownPlayersSettings.categoryRetention.yell.enabled = false
+FirePublicChat("CHAT_MSG_CHANNEL", MEMBER, speakerGUID, 1, 4)
+FirePublicChat("CHAT_MSG_YELL", MEMBER, speakerGUID)
+FirePublicChat("CHAT_MSG_CHANNEL", traderKey, traderGUID, 2, 7)
+NOW = NOW + 30
+assert(not ns.GetRecentChatMessage(traderGUID, "tradeChat") and ns.PruneExpiredPlayers(NOW) == 1)
+assert(ns.GetRecentChatMessage(speakerGUID, "generalChat") and ns.GetRecentChatMessage(speakerGUID, "yell"))
+NOW = NOW + 90
+ns.PruneRecentChatMessages(NOW)
+assert(not ns.GetRecentChatMessage(speakerGUID, "generalChat") and ns.PruneExpiredPlayers(NOW) == 1)
+assert(ns.GetRecentChatMessage(speakerGUID, "yell") and ns.PlayerHasCategory(ns.GetPlayer(MEMBER), "yell"))
+NOW = NOW - 120
+FirePublicChat("CHAT_MSG_CHANNEL", traderKey, traderGUID, 2, 7)
+assert(ns.GetRecentChatMessage(traderGUID, "tradeChat"))
+assert(ns.ForgetPlayer(traderKey) and not ns.GetRecentChatMessage(traderGUID, "tradeChat"))
+C_ChatInfo = nil
+
+ns, state = StartSession(nil, {categoryRetention = {
+    whisper = {enabled = false, days = 30},
+    generalChat = {enabled = true, hours = 6},
+    tradeChat = {enabled = true, minutes = 5},
+    yell = {enabled = false, hours = 6},
+}})
+assert(ns.GetCategoryRetentionSeconds("whisper") == 30 and ns.GetCategoryRetentionSeconds("generalChat") == 60)
+assert(ns.GetPlayerCategoryLabel("yell") == "Yells")
+assert(ns.GetCategoryRetentionSeconds("tradeChat") == 300 and ns.GetCategoryRetentionSeconds("yell") == 60)
 
 -- Full and partial Battle.net snapshots exercise persisted and transient links.
 ns, state = StartSession()

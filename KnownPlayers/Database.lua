@@ -58,6 +58,10 @@ local function TrimmedText(value)
     return ns.SafeString((ns.SafeString(value) or ""):match("^%s*(.-)%s*$"))
 end
 
+local function HasPersonalDetails(record)
+    return record.favorite or TrimmedText(record.note) or TrimmedText(record.tags)
+end
+
 local function NormalizeTags(text)
     local tags, seen = {}, {}
     for value in text:gmatch("[^,]+") do
@@ -120,24 +124,32 @@ function ns.UndoLastRemoval()
 end
 local function SecondsForDuration(duration)
     if type(duration) ~= "table" then return 30 * SECONDS_PER_DAY end
-    return math.max(60, (tonumber(duration.days) or 0) * SECONDS_PER_DAY
+    local seconds = (tonumber(duration.days) or 0) * SECONDS_PER_DAY
         + (tonumber(duration.hours) or 0) * 3600
-        + (tonumber(duration.minutes) or 0) * 60)
+        + (tonumber(duration.minutes) or 0) * 60 + (tonumber(duration.seconds) or 0)
+    return seconds > 0 and seconds or 60
 end
 
 function ns.GetCategoryRetention(category)
     return KnownPlayersSettings.categoryRetention[category]
 end
 
+function ns.GetCategoryRetentionSeconds(category)
+    local duration = ns.GetCategoryRetention(category)
+    if duration and duration.enabled then return SecondsForDuration(duration) end
+end
+
 local RETENTION_DEFAULTS = {
     trade = { days = 30, enabled = false },
     party = { days = 30, enabled = false },
     raid = { days = 30, enabled = false },
-    whisper = { days = 30, enabled = false },
+    whisper = { seconds = 30 },
     target = { hours = 6 },
-    inspect = { days = 30 },
     manual = { days = 30, enabled = false },
     avoid = { days = 30, enabled = false },
+    generalChat = { minutes = 1 },
+    tradeChat = { minutes = 1 },
+    yell = { minutes = 1 },
     npc = { days = 30 },
 }
 
@@ -157,9 +169,11 @@ local DEFAULT_SETTINGS = {
     trackTrades = true,
     trackGuild = true,
     trackTargets = true,
-    trackInspects = true,
     trackManual = true,
     trackAvoid = true,
+    trackGeneralChat = false,
+    trackTradeChat = false,
+    trackYells = false,
     useAlternateAvoidName = false,
     filterNPCNameplates = false,
     npcServiceCategories = {
@@ -190,7 +204,13 @@ end
 function ns.FillKnownPlayersSettingsDefaults(settings)
     settings.nameplateFilterMethod = nil
     settings.playerNameplateFilterMethod = nil
+    if type(settings.chatBadgesClickable) ~= "boolean" then
+        settings.chatBadgesClickable = settings.nameplatesClickable ~= false
+    end
+    settings.chatMemorySeconds = nil -- Legacy trial setting, superseded by category retention.
+    settings.trackInspects = nil
     CopyDefaults(DEFAULT_SETTINGS, settings)
+    settings.categoryRetention.inspect = nil
 end
 
 function ns.InitializeDatabase()
@@ -231,14 +251,24 @@ function ns.InitializeDatabase()
     end
     KnownPlayersSettings.npcNamesOnlyNameplates = KnownPlayersSettings.npcHealthBarMode == "never"
     if type(KnownPlayersDB.bnetCharacters) ~= "table" then KnownPlayersDB.bnetCharacters = {} end
-    -- Apply category defaults only where no preference has been saved.
     for category, defaults in pairs(RETENTION_DEFAULTS) do
-        if type(KnownPlayersSettings.categoryRetention[category]) ~= "table" then
+        local saved = KnownPlayersSettings.categoryRetention[category]
+        local definition = ns.PlayerCategoryByKey[category]
+        local supported = type(saved) == "table"
+        if category == "whisper" or (definition and definition.publicChat) then
+            local seconds = supported and saved.enabled == true and SecondsForDuration(saved)
+            supported = false
+            for _, choice in ipairs(ns.ChatRetentionChoices) do
+                if seconds == choice[1] then supported = true; break end
+            end
+        end
+        if not supported then
             KnownPlayersSettings.categoryRetention[category] = {
                 enabled = defaults.enabled ~= false,
                 days = defaults.days or 0,
                 hours = defaults.hours or 0,
-                minutes = 0,
+                minutes = defaults.minutes or 0,
+                seconds = defaults.seconds or 0,
             }
         end
     end
@@ -463,6 +493,9 @@ function ns.MigratePlayerRecords()
             -- A conflicting-GUID record remains separate and untouched.
         end
     end
+    for _, record in pairs(KnownPlayersDB.players) do
+        if ns.PreserveLegacyInspectDetails(record) then changed = changed + 1 end
+    end
     if ns.InvalidateIdentityIndex then ns.InvalidateIdentityIndex() end
     return changed
 end
@@ -661,6 +694,16 @@ local function MarkPlayerCategory(record, category, timestamp)
     record.categoryLastSeen[category] = timestamp
 end
 
+function ns.PreserveLegacyInspectDetails(record)
+    if not ns.PlayerHasCategory(record, "inspect") or ns.HasStoredPlayerCategory(record)
+        or not HasPersonalDetails(record) then return false end
+    -- Retire the old flag once so removing or expiring Manual will not bring it back.
+    -- Keep the original encounter times in the saved record.
+    record.categories.inspect = nil
+    MarkPlayerCategory(record, "manual", time())
+    return true
+end
+
 -- Optional GUID lets another interaction recognize a character whose name
 -- spelling / realm format differs. Identical names without a GUID are not
 -- proof that two records belong to the same player.
@@ -776,6 +819,7 @@ end
 function ns.ForgetPlayer(name, undoable)
     local record = KnownPlayersDB.players[name]
     if record == nil then return false end
+    if ns.ClearRecentChatMessages and type(record) == "table" then ns.ClearRecentChatMessages(record.guid) end
     KnownPlayersDB.players[name] = nil
     if ns.InvalidateIdentityIndex then ns.InvalidateIdentityIndex() end
     if ns.PruneUnlinkedBattleNetData then ns.PruneUnlinkedBattleNetData() end
@@ -800,6 +844,7 @@ local function PrunePlayerRecords(players, retentionByCategory, now)
     for key, record in pairs(players) do
         if type(record) == "table" and type(record.categories) == "table" and not record.favorite then
             local previouslyRemoved = removed
+            local expiredChat = false
             local categoryLastSeen = type(record.categoryLastSeen) == "table" and record.categoryLastSeen
             local categoryFirstSeen = type(record.categoryFirstSeen) == "table" and record.categoryFirstSeen
             for category, present in pairs(record.categories) do
@@ -807,6 +852,8 @@ local function PrunePlayerRecords(players, retentionByCategory, now)
                 if present and cutoff then
                     local stamp = (categoryLastSeen and categoryLastSeen[category]) or record.lastSeen
                     if type(stamp) == "number" and stamp <= cutoff then
+                        local definition = ns.PlayerCategoryByKey[category]
+                        if category == "whisper" or (definition and definition.publicChat) then expiredChat = true end
                         record.categories[category] = nil
                         if categoryLastSeen then categoryLastSeen[category] = nil end
                         if categoryFirstSeen then categoryFirstSeen[category] = nil end
@@ -816,7 +863,11 @@ local function PrunePlayerRecords(players, retentionByCategory, now)
             end
             if removed > previouslyRemoved and not next(record.categories)
                 and not ns.HasStoredPlayerCategory(record) and not record.preservedGuildDetails then
-                players[key] = nil
+                if expiredChat and HasPersonalDetails(record) then
+                    MarkPlayerCategory(record, "manual", now)
+                else
+                    players[key] = nil
+                end
             end
         end
     end
@@ -885,7 +936,11 @@ local function RemovePlayerCategory(key, category, preserveFavorites)
         if type(record.categoryLastSeen) == "table" then record.categoryLastSeen[category] = nil end
         if type(record.categoryFirstSeen) == "table" then record.categoryFirstSeen[category] = nil end
     end
-    local preserveDetails = category == "avoid" and (record.favorite or TrimmedText(record.note) or TrimmedText(record.tags))
+    local definition = ns.PlayerCategoryByKey[category]
+    if definition and definition.publicChat and ns.ClearRecentChatMessages then
+        ns.ClearRecentChatMessages(record.guid, category)
+    end
+    local preserveDetails = (category == "avoid" or (definition and definition.publicChat)) and HasPersonalDetails(record)
     if (preserveDetails or (preserveFavorites and record.favorite)) and not ns.HasPlayerCategory(record) then
         MarkPlayerCategory(record, "manual", preserveDetails and time() or record.lastSeen or time())
     end

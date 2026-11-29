@@ -192,10 +192,11 @@ function ns.ScanBattleNetFriends(rosterUpdated)
     return processed, removed
 end
 
-local function HasEnabledCategory(record, excludedCategory)
+local function HasEnabledCategory(record, forAssociation)
     if not record then return false end
     for _, category in ipairs(ns.PlayerCategories) do
-        if category.key ~= excludedCategory and ns.PlayerHasCategory(record, category.key)
+        if (not forAssociation or (category.key ~= "avoid" and not category.publicChat))
+            and ns.PlayerHasCategory(record, category.key)
             and ns.CategoryTrackingEnabled(category.key) then return true end
     end
     return false
@@ -263,7 +264,7 @@ end
 local function EnabledAnchor(group)
     if not group then return false end
     for _, record in ipairs(group.direct) do
-        if HasEnabledCategory(record, "avoid") then return true end
+        if HasEnabledCategory(record, true) then return true end
     end
     return false
 end
@@ -295,7 +296,7 @@ function ns.GetAssociatedCharacters()
             local directKey = type(observed) == "table" and (ns.FindDirectKeyByGUID(observed.guid)
                 or ns.FindDirectKeyByName(key, observed.guid))
             local direct = directKey and ns.GetPlayer(directKey)
-            if HasEnabledCategory(direct, "avoid") then
+            if HasEnabledCategory(direct, true) then
                 anchor = direct.displayName or observed.name or directKey
                 anchorKey = directKey
                 break

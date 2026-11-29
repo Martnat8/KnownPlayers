@@ -137,6 +137,23 @@ local function GetNPCTitle(unit)
     return value
 end
 
+local chatBubble
+
+local function HideChatBubble(labels)
+    if chatBubble and chatBubble.labels == labels then
+        chatBubble:Hide()
+        chatBubble.body:SetText("")
+        chatBubble:ClearAllPoints()
+        chatBubble.labels, chatBubble.guid, chatBubble.category = nil, nil, nil
+    end
+end
+
+local function ReleaseChatBadge(button)
+    button:Hide()
+    button:ClearAllPoints()
+    button.plate, button.labels = nil, nil
+end
+
 local function HideNameLabels(plate, frame)
     RestoreNativeNameAlpha(frame)
     local labels = activeNameLabels[plate]
@@ -148,6 +165,11 @@ local function HideNameLabels(plate, frame)
         labels.subtitle:ClearAllPoints()
     end
     if labels.interactionIcon then labels.interactionIcon:Hide() end
+    if labels.chatButtons then
+        for _, button in ipairs(labels.chatButtons) do ReleaseChatBadge(button) end
+        labels.chatCount, labels.chatGUID = 0, nil
+    end
+    HideChatBubble(labels)
     labels.interactionIconReady = nil
     labels.unit, labels.frame = nil, nil
     activeNameLabels[plate] = nil
@@ -159,6 +181,94 @@ local function CreateNameLabel(plate, fontObject)
     if label.SetSmoothScaling then label:SetSmoothScaling(true) end
     label:Hide()
     return label
+end
+
+local function ShowChatBubble(plate, labels, category)
+    local frame, unit, guid = labels.frame, labels.unit, labels.chatGUID
+    if not KnownPlayersSettings or not KnownPlayersSettings.chatBadgesClickable
+        or activeNameLabels[plate] ~= labels or IsProtected(plate) or plate.UnitFrame ~= frame
+        or ns.SafeString(plate.unitToken) ~= unit or not labels.name:IsVisible()
+        or not guid or ns.SafeUnitGUID(unit) ~= guid or not ns.GetRecentChatMessage then return end
+    local record = ns.FindDirectRecord and ns.FindDirectRecord(nil, guid)
+    if not ns.PlayerHasCategory(record, category) then return end
+    local message, expires = ns.GetRecentChatMessage(guid, category)
+    if not message then return end
+
+    if not chatBubble then
+        local bubble = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+        bubble:SetFrameStrata("TOOLTIP")
+        bubble:SetClampedToScreen(true)
+        bubble:EnableMouse(false)
+        bubble:SetBackdrop({
+            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 12,
+            insets = {left = 3, right = 3, top = 3, bottom = 3},
+        })
+        bubble:SetBackdropColor(0, 0, 0, 0.9)
+        bubble:SetBackdropBorderColor(0.7, 0.7, 0.7, 1)
+        local body = bubble:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        body:SetPoint("TOP", bubble, "TOP", 0, -9)
+        body:SetWordWrap(true)
+        body:SetNonSpaceWrap(true)
+        bubble.body = body
+        chatBubble = bubble
+    end
+
+    -- Show link labels as plain text and prevent chat markup from adding UI textures.
+    local plainText = message:gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    local body = chatBubble.body
+    chatBubble:ClearAllPoints()
+    body:SetText((plainText:gsub("|", "||")))
+    local width = math.max(44, math.min(280, body:GetUnboundedStringWidth()))
+    body:SetWidth(width)
+    chatBubble:SetSize(width + 20, body:GetStringHeight() + 18)
+    chatBubble.labels, chatBubble.guid, chatBubble.category = labels, guid, category
+    if not pcall(chatBubble.SetPoint, chatBubble, "BOTTOM", labels.name, "TOP", 0, 8) then
+        HideChatBubble(labels)
+        return
+    end
+    chatBubble.expires = math.min(time() + 5, expires)
+    chatBubble:Show()
+end
+
+local function OnChatBadgeClick(button)
+    if button.labels then ShowChatBubble(button.plate, button.labels, button.category) end
+end
+
+local function SetChatBadges(plate, labels, chat)
+    if not chat and not labels.chatButtons then return end
+    labels.chatButtons = labels.chatButtons or {}
+    labels.chatCount, labels.chatGUID = chat and math.max(2, #chat) or 0, chat and chat.guid
+    local left, right = labels.name, labels.name
+    for i = 1, labels.chatCount do
+        -- Mirror the same badge when there is only one chat source.
+        local badge = chat[i] or chat[1]
+        local button = labels.chatButtons[i]
+        if not button then
+            -- Own the button outside the client nameplate's click-through bounds.
+            button = CreateFrame("Button", nil, UIParent)
+            button:SetFrameStrata("MEDIUM")
+            button:RegisterForClicks("LeftButtonUp")
+            button:SetScript("OnClick", OnChatBadgeClick)
+            labels.chatButtons[i] = button
+        end
+        button.plate, button.labels = plate, labels
+        if button.category ~= badge.category then
+            button.category = badge.category
+            button:SetNormalTexture(badge.texture)
+        end
+        button:ClearAllPoints()
+        if i % 2 == 1 then
+            button.anchored = pcall(button.SetPoint, button, "RIGHT", left, "LEFT", -3, 0)
+            if button.anchored then left = button end
+        else
+            button.anchored = pcall(button.SetPoint, button, "LEFT", right, "RIGHT", 3, 0)
+            if button.anchored then right = button end
+        end
+        button.expires = chat.expires[badge.category]
+    end
+    for i = labels.chatCount + 1, #labels.chatButtons do ReleaseChatBadge(labels.chatButtons[i]) end
 end
 
 local function MirrorNativeNameFont(label, native, relativeSize)
@@ -186,6 +296,26 @@ local function ApplyLabelAppearance(label, scale, textScale, alpha)
         label:SetTextScale(textScale)
     end
     if math.abs(label:GetAlpha() - alpha) > 0.001 then label:SetAlpha(alpha) end
+end
+
+local function GetNPCNameDrop(frame)
+    local name = frame.name
+    if type(name.GetPoint) ~= "function" then return end
+    local ok, point, bar, relativePoint = pcall(name.GetPoint, name, 1)
+    if not ok or not ns.IsAccessibleValue(bar) or not bar
+        or (bar ~= frame.HealthBarsContainer and bar ~= frame.healthBar and bar ~= frame.HealthBar)
+        or IsProtected(bar) then return end
+    point, relativePoint = ns.SafeString(point), ns.SafeString(relativePoint)
+    -- Only names anchored above the bar have space to reclaim.
+    if not point or not point:match("^BOTTOM") or not relativePoint or not relativePoint:match("^TOP") then return end
+    local height = ReadAppearanceValue(bar.GetHeight, bar)
+    if type(height) ~= "number" or height <= 0 then return end
+    local barScale = ReadAppearanceValue(bar.GetEffectiveScale, bar)
+    local nameScale = ReadAppearanceValue(name.GetEffectiveScale, name)
+    if type(barScale) == "number" and barScale > 0 and type(nameScale) == "number" and nameScale > 0 then
+        return height * barScale / nameScale
+    end
+    return height
 end
 
 local function UpdateInteractionIcon(plate, labels, visible, scale, alpha)
@@ -242,6 +372,11 @@ local function UpdateNameLabelAppearance(plate, labels, delta)
                 return
             end
             fade.alpha = ReadAppearanceValue(frame.GetAlpha, frame) or alpha
+            if labels.npcNameDrop then
+                labels.name:ClearAllPoints()
+                labels.name:SetPoint("CENTER", frame.name, "CENTER", 0,
+                    -labels.npcNameDrop * fade.elapsed / COMBAT_FADE_SECONDS)
+            end
             if fade.elapsed == COMBAT_FADE_SECONDS then
                 combatFades[frame] = nil
                 RestoreNativeNameAlpha(frame)
@@ -254,7 +389,17 @@ local function UpdateNameLabelAppearance(plate, labels, delta)
     end
     labels.name:SetShown(visible == true)
     if labels.subtitle then labels.subtitle:SetShown(visible == true and labels.hasSubtitle) end
+    if chatBubble and chatBubble.labels == labels then
+        if not visible or not KnownPlayersSettings.chatBadgesClickable
+            or chatBubble.expires <= time() or chatBubble.guid ~= labels.chatGUID
+            or ns.SafeUnitGUID(labels.unit) ~= chatBubble.guid
+            or not ns.CategoryTrackingEnabled(chatBubble.category)
+            or not ns.GetRecentChatMessage(chatBubble.guid, chatBubble.category) then HideChatBubble(labels) end
+    end
     if not visible then
+        if labels.chatButtons then
+            for i = 1, labels.chatCount do labels.chatButtons[i]:Hide() end
+        end
         UpdateInteractionIcon(plate, labels, false)
         return
     end
@@ -271,6 +416,35 @@ local function UpdateNameLabelAppearance(plate, labels, delta)
     local alpha = frameAlpha * nameAlpha
     ApplyLabelAppearance(labels.name, scale, textScale, alpha)
     if labels.hasSubtitle then ApplyLabelAppearance(labels.subtitle, scale, textScale, alpha) end
+    if labels.chatCount and labels.chatCount > 0 then
+        local uiScale = ReadAppearanceValue(UIParent.GetEffectiveScale, UIParent)
+        local badgeScale = uiScale and uiScale > 0 and plateScale and plateScale > 0 and plateScale / uiScale or 1
+        local plateAlpha = ReadAppearanceValue(plate.GetEffectiveAlpha, plate) or 1
+        local uiAlpha = ReadAppearanceValue(UIParent.GetEffectiveAlpha, UIParent) or 1
+        local badgeAlpha = uiAlpha > 0 and math.min(1, alpha * plateAlpha / uiAlpha) or 0
+        local badgesVisible = badgeAlpha > 0.01 and ReadAppearanceValue(plate.IsVisible, plate) ~= false
+        local size, now = 13 * scale * textScale, time()
+        for i = 1, labels.chatCount do
+            local button = labels.chatButtons[i]
+            local shown = badgesVisible and button.anchored
+            if button.badgeScale ~= badgeScale then
+                button:SetScale(badgeScale)
+                button.badgeScale = badgeScale
+            end
+            if button.chatSize ~= size then
+                button:SetSize(size, size)
+                button.chatSize = size
+            end
+            if button:GetAlpha() ~= badgeAlpha then button:SetAlpha(badgeAlpha) end
+            local clickable = shown and KnownPlayersSettings.chatBadgesClickable
+                and button.expires ~= nil and button.expires > now or false
+            if button.clickable ~= clickable then
+                button:EnableMouse(clickable)
+                button.clickable = clickable
+            end
+            button:SetShown(shown)
+        end
+    end
     UpdateInteractionIcon(plate, labels, true, scale, alpha)
 end
 
@@ -282,16 +456,16 @@ local function GetNameSubtitle(unit, isNPC)
     end
 end
 
-local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, displayColor, fadeOnCombatEnd)
+local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, displayColor, fadeOnCombatEnd, chat)
     if not frame.name then return false end
     local isNPC, isMinion = kind == "npc", kind == "minion"
     local firstName, subtitle
-    if not isMinion then
+    if isNPC or (not isMinion and KnownPlayersSettings.knownOnlyNameplates) then
         firstName = isNPC and KnownPlayersSettings.npcNameDisplayMode == "first"
             or not isNPC and KnownPlayersSettings.nameDisplayMode == "first"
         subtitle = GetNameSubtitle(unit, isNPC)
     end
-    if keepHealthBar and not firstName and not subtitle then return false end
+    if keepHealthBar and not firstName and not subtitle and not chat then return false end
 
     -- Blizzard's original label can contain more of the character's
     -- display name than UnitName() on Forever. Read it before fading the frame.
@@ -349,6 +523,13 @@ local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, displayColo
     local subtitleLabel = labels.subtitle
     labels.hasSubtitle = subtitle ~= nil
     label:ClearAllPoints()
+    labels.npcNameDrop = isNPC and not keepHealthBar and GetNPCNameDrop(frame) or nil
+    if not (subtitle and keepHealthBar) then
+        local fade = combatFades[frame]
+        local drop = labels.npcNameDrop or 0
+        if fade then drop = drop * fade.elapsed / COMBAT_FADE_SECONDS end
+        label:SetPoint("CENTER", frame.name, "CENTER", 0, -drop)
+    end
     if subtitle then
         if not subtitleLabel then
             subtitleLabel = CreateNameLabel(plate, "GameFontNormalSmall")
@@ -372,18 +553,16 @@ local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, displayColo
             end
             label:SetPoint("BOTTOM", subtitleLabel, "TOP", 0, 2)
         else
-            label:SetPoint("CENTER", frame.name, "CENTER", 0, 0)
             subtitleLabel:SetPoint("TOP", label, "BOTTOM", 0, -2)
         end
         subtitleLabel:SetText("<" .. subtitle .. ">")
         subtitleLabel:SetTextColor(displayColor[1], displayColor[2], displayColor[3], 1)
-    else
-        label:SetPoint("CENTER", frame.name, "CENTER", 0, 0)
     end
     labels.replacesNativeName = keepHealthBar
     labels.isNPC = isNPC
     labels.isMinion = isMinion
     labels.interactionIconReady = nil
+    SetChatBadges(plate, labels, chat)
     UpdateNameLabelAppearance(plate, labels)
     return true
 end
@@ -424,12 +603,36 @@ local function SetNameColor(frame, color)
     end
 end
 
-local function CategoryColorForUnit(unit)
+local CHAT_BADGES = {
+    {category = "generalChat", texture = "Interface\\Icons\\INV_Letter_15"},
+    {category = "tradeChat", texture = "Interface\\Icons\\INV_Misc_Coin_01"},
+    {category = "yell", texture = "Interface\\Icons\\Ability_Warrior_BattleShout"},
+}
+
+local function PlayerNameplateStyle(unit, chatOnly)
     if not ns.GetNameplateCategory then return nil end
+    local trackChat = KnownPlayersSettings.trackGeneralChat or KnownPlayersSettings.trackTradeChat
+        or KnownPlayersSettings.trackYells
+    if chatOnly and not trackChat then return end
     local key = ns.PlayerKeyFromUnit(unit)
     if not key then return nil end
-    local category = ns.GetNameplateCategory(key, ns.SafePlayerGUID(ns.SafeUnitGUID(unit)))
-    if category then return ns.GetNameplateCategoryColor(category) end
+    local guid = ns.SafePlayerGUID(ns.SafeUnitGUID(unit))
+    local chat
+    if guid and trackChat and ns.FindDirectRecord then
+        local record = ns.FindDirectRecord(key, guid)
+        for _, badge in ipairs(CHAT_BADGES) do
+            if ns.PlayerHasCategory(record, badge.category) and ns.CategoryTrackingEnabled(badge.category) then
+                local _, expires
+                if ns.GetRecentChatMessage then _, expires = ns.GetRecentChatMessage(guid, badge.category) end
+                chat = chat or {guid = guid, expires = {}}
+                chat[#chat + 1] = badge
+                chat.expires[badge.category] = expires
+            end
+        end
+    end
+    if chatOnly and not chat then return end
+    local category = ns.GetNameplateCategory(key, guid)
+    return category and ns.GetNameplateCategoryColor(category), chat
 end
 
 local function RestoreAllNameColors()
@@ -452,7 +655,6 @@ local function ReapplyNormalNameColor(frame, unit)
     if not KnownPlayersSettings or not unit or IsProtected(frame) or IsCombatRestricted(frame)
         or not UnitExists(unit) then return end
     local player = ReadAppearanceValue(UnitIsPlayer, unit) == true
-    if not KnownPlayersSettings.knownOnlyNameplates and (player or ns.IsPlayerMinion(unit)) then return end
     local binding = plateUnits[unit]
     local plate = binding and binding.plate
     local labels = plate and activeNameLabels[plate]
@@ -461,8 +663,9 @@ local function ReapplyNormalNameColor(frame, unit)
         and labels.replacesNativeName then
         SuppressNativeName(frame)
     end
-    if player and PlayerHealthBarVisible() and ns.CompareUnits(unit, "player") == false then
-        local color = CategoryColorForUnit(unit)
+    if KnownPlayersSettings.knownOnlyNameplates and player and PlayerHealthBarVisible()
+        and ns.CompareUnits(unit, "player") == false then
+        local color = PlayerNameplateStyle(unit)
         if color then SetNameColor(frame, color) end
     end
 end
@@ -630,13 +833,17 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
             or friendlyMinion and playerMode ~= "always" or restoreMinionBar
             or not player and not minion and npcMode ~= "always")
         local canStyle = not inCombat or allowCombat
-        if not knownOnly and (player or minion) then
+        local otherPlayer = player and ns.CompareUnits(unit, "player") == false
+        local color, chatBadges
+        if not knownOnly and otherPlayer and (canStyle or labels) then
+            color, chatBadges = PlayerNameplateStyle(unit, true)
+        end
+        if not knownOnly and ((player and not chatBadges) or minion) then
             if hiddenOuterPlates[plate] then RestoreOuterPlate(plate) end
             RestorePlateAppearance(plate, frame)
             plateUnits[unit] = nil
         elseif exists and (canStyle or hiddenOuterPlates[plate]) then
             if not plateUnits[unit] then plateUnits[unit] = {plate = plate, frame = frame} end
-            local otherPlayer = player and ns.CompareUnits(unit, "player") == false
             local filteredPlayer = otherPlayer and knownOnly and not IsRecognized(unit)
             local filteredMinion = minion and knownOnly and not IsRecognizedMinion(unit)
             local npcID, category, classified, override
@@ -659,9 +866,10 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
                 RestorePlateAppearance(plate, frame)
                 if hideOuter and not inCombat then HideOuterPlate(plate, unit, frame) end
             elseif canStyle and otherPlayer then
-                if namesOnly then
+                if knownOnly then color, chatBadges = PlayerNameplateStyle(unit) end
+                if knownOnly and namesOnly then
                     RestoreNameColor(frame)
-                    if not ShowNameOnly(plate, frame, unit, false, "player", CategoryColorForUnit(unit), fadeOnCombatEnd) then
+                    if not ShowNameOnly(plate, frame, unit, false, "player", color, fadeOnCombatEnd, chatBadges) then
                         -- Fail open if the name cannot be displayed.
                         HideNameLabels(plate, frame)
                         RestoreFrame(frame, allowCombat)
@@ -670,12 +878,11 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
                     -- Keep the normal health bar, but render the same custom
                     -- character/guild labels used by Names Only mode.
                     RestoreFrame(frame, allowCombat)
-                    local color = CategoryColorForUnit(unit)
-                    if color then SetNameColor(frame, color)
+                    if color and knownOnly then SetNameColor(frame, color)
                     else RestoreNameColor(frame) end
                     -- Preserve Blizzard's actual font/scale/placement when
-                    -- neither first-name mode nor a guild line is requested.
-                    if not ShowNameOnly(plate, frame, unit, true, "player", color) then
+                    -- no replacement name, guild line, or badge is requested.
+                    if not ShowNameOnly(plate, frame, unit, true, "player", color, nil, chatBadges) then
                         HideNameLabels(plate, frame)
                     end
                 end

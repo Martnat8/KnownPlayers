@@ -76,7 +76,7 @@ end
 
 local function Flags(value) return Map(value, Name, Boolean, 64) end
 local function Duration(value)
-    return Fields(value, {enabled = Boolean, days = Stamp, hours = Stamp, minutes = Stamp})
+    return Fields(value, {enabled = Boolean, days = Stamp, hours = Stamp, minutes = Stamp, seconds = Stamp})
 end
 
 local function Color(value)
@@ -110,12 +110,12 @@ local function Settings(value)
         categoryRetention = function(durations) return Map(durations, Name, Duration, 64) end,
         trackGroup = Flags, showMinimapButton = Boolean,
         knownOnlyNameplates = Boolean, filterNPCNameplates = Boolean,
-        nameplatesClickable = Boolean,
+        nameplatesClickable = Boolean, chatBadgesClickable = Boolean,
         nameDisplayMode = NameMode, npcNameDisplayMode = NameMode,
         playerHealthBarMode = HealthMode, npcHealthBarMode = HealthMode,
         showGuildInNamesOnly = Boolean, showNPCTitle = Boolean, useAlternateAvoidName = Boolean,
         nameplateCategoryColors = Colors, npcNameplateCategoryColors = Colors,
-        nameplateColorOrder = Order, npcNameplateColorOrder = Order,
+        nameplateColorOrder = Order, npcNameplateColorOrder = Order, nameplatePriorityVersion = Stamp,
         npcServiceCategories = Flags, npcNameplatePaletteVersion = Stamp,
     }
     for _, category in ipairs(TRACKING_CATEGORIES) do
@@ -439,6 +439,11 @@ local function PlanRestore(snapshot, selection, mode, localBackup)
             plan.npcs = current.npcs
         end
     end
+    if plan.players then
+        for _, record in pairs(plan.players.records) do
+            ns.PreserveLegacyInspectDetails(record)
+        end
+    end
     return plan, skipped
 end
 
@@ -450,6 +455,9 @@ function ns.ApplyBackup(snapshot, selection, mode, localBackup)
         PreserveOmittedTracking(plan.settings)
         if plan.settings.useAlternateAvoidName == nil then
             plan.settings.useAlternateAvoidName = KnownPlayersSettings.useAlternateAvoidName
+        end
+        if plan.settings.chatBadgesClickable == nil then
+            plan.settings.chatBadgesClickable = KnownPlayersSettings.chatBadgesClickable
         end
     end
     local scans = plan.settings and ns.GetInitialTrackingScans(plan.settings) or {}

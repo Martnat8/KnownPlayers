@@ -4,16 +4,15 @@ local settingsRefreshers = {}
 
 local TABLE_LEFT, ROW_HEIGHT = 18, 31
 local TRACKING_CONTROLS = {
-    durationX = 164, duration = 123, priorityX = 298, arrow = 25, arrowGap = 3,
-    manage = 70, gap = 8, color = 28,
+    handle = 24, trackingX = 29, durationX = 190, duration = 123,
+    manageX = 359, manage = 70, color = 28,
 }
 local CONTENT_RIGHT_PADDING = 18
 local SCROLL_LEFT, SCROLL_RIGHT = 3, 28
 local SCROLL_TOP, SCROLL_BOTTOM = 4, 6
 local PAGE_PADDING, WINDOW_PADDING = 6, 10
 local MIN_SETTINGS_HEIGHT = 340
-local CONTENT_WIDTH = TABLE_LEFT + TRACKING_CONTROLS.priorityX + 2 * TRACKING_CONTROLS.arrow
-    + TRACKING_CONTROLS.arrowGap + TRACKING_CONTROLS.gap + TRACKING_CONTROLS.manage + CONTENT_RIGHT_PADDING
+local CONTENT_WIDTH = TABLE_LEFT + TRACKING_CONTROLS.manageX + TRACKING_CONTROLS.manage + CONTENT_RIGHT_PADDING
 local INSET_WIDTH = CONTENT_WIDTH + SCROLL_LEFT + SCROLL_RIGHT + 2 * PAGE_PADDING
 local function RegisterSettingsRefresher(callback)
     settingsRefreshers[#settingsRefreshers + 1] = callback
@@ -61,8 +60,10 @@ function ns.ApplyKnownPlayersSettings(settings, initialScans, refresh)
     settings.overheadNameCVarsBackup = previous.overheadNameCVarsBackup
     settings.npcCVarBackup = previous.npcCVarBackup
     settings.nameplateClickInsetsBackup = previous.nameplateClickInsetsBackup
+    if ns.PruneRecentChatMessages and KnownPlayersSettings then ns.PruneRecentChatMessages(time()) end
     KnownPlayersSettings = settings
     ns.InitializeDatabase()
+    if ns.PruneRecentChatMessages then ns.PruneRecentChatMessages(time()) end
     if not ns.CategoryTrackingEnabled("associated") then ns.ClearPendingBattleNetObservations() end
     if ns.InitializeNameplateColors then ns.InitializeNameplateColors() end
     if ns.InvalidateBattleNetIndex then ns.InvalidateBattleNetIndex() end
@@ -129,17 +130,6 @@ local function ColorButton(parent, getCategory, click)
     swatch:SetPoint("CENTER")
     AddControlTooltip(button, function() return "Edit color for " .. getCategory() end)
     return button, swatch
-end
-
-local function PriorityButton(parent, direction, click)
-    local button = Button(parent, "", TRACKING_CONTROLS.arrow, click)
-    local icon = button:CreateTexture(nil, "ARTWORK")
-    icon:SetAtlas("minimal-scrollbar-arrow-" .. direction)
-    icon:SetSize(17, 11)
-    icon:SetPoint("CENTER")
-    button:HookScript("OnEnable", function() icon:SetAlpha(1) end)
-    button:HookScript("OnDisable", function() icon:SetAlpha(0.4) end)
-    return button
 end
 
 local function ShowAbout(parent)
@@ -282,13 +272,16 @@ local function SetCategoryTracking(key, checked)
 end
 
 local RETENTION_PRESETS = {
-    {"1 minute", 0, 0, 1}, {"5 minutes", 0, 0, 5},
     {"1 hour", 0, 1, 0}, {"6 hours", 0, 6, 0},
     {"12 hours", 0, 12, 0}, {"1 day", 1, 0, 0},
     {"3 days", 3, 0, 0}, {"7 days", 7, 0, 0},
     {"14 days", 14, 0, 0}, {"30 days", 30, 0, 0},
     {"90 days", 90, 0, 0},
 }
+for index, choice in ipairs(ns.ChatRetentionChoices) do
+    local seconds, label = choice[1], choice[2]
+    table.insert(RETENTION_PRESETS, index, {label, 0, 0, math.floor(seconds / 60), seconds % 60})
+end
 
 local function Dropdown(parent, x, y, width)
     local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
@@ -297,9 +290,7 @@ local function Dropdown(parent, x, y, width)
     return dropdown
 end
 
-local function AddChoiceDropdown(body, x, y, width, title, choices, get, set)
-    Label(body, title, x + 3, y + 19, "GameFontNormalSmall")
-    local dropdown = Dropdown(body, x, y, width)
+local function SetupChoiceDropdown(dropdown, choices, get, set)
     local function IsSelected(value) return get() == value end
     dropdown:SetSelectionText(function()
         for _, choice in ipairs(choices) do
@@ -310,6 +301,11 @@ local function AddChoiceDropdown(body, x, y, width, title, choices, get, set)
         for _, choice in ipairs(choices) do menu:CreateRadio(choice[2], IsSelected, set, choice[1]) end
     end)
     RegisterSettingsRefresher(function() dropdown:Update() end)
+end
+
+local function AddChoiceDropdown(body, x, y, width, title, choices, get, set)
+    Label(body, title, x + 3, y + 19, "GameFontNormalSmall")
+    SetupChoiceDropdown(Dropdown(body, x, y, width), choices, get, set)
 end
 
 local function AddRetentionDropdown(row, key, x, relayout)
@@ -323,13 +319,32 @@ local function AddRetentionDropdown(row, key, x, relayout)
         return
     end
     local dropdown = Dropdown(row, x, -2, TRACKING_CONTROLS.duration)
+    local definition = ns.PlayerCategoryByKey[key]
+    local publicChat = definition and definition.publicChat
+    if key == "whisper" or publicChat then
+        SetupChoiceDropdown(dropdown, ns.ChatRetentionChoices,
+            function() return ns.GetCategoryRetentionSeconds(key) end,
+            function(seconds)
+                local now = time()
+                if publicChat then ns.PruneRecentChatMessages(now) end
+                local duration = ns.GetCategoryRetention(key)
+                duration.enabled, duration.days, duration.hours = true, 0, 0
+                duration.minutes, duration.seconds = math.floor(seconds / 60), seconds % 60
+                if publicChat then
+                    ns.PruneRecentChatMessages(now)
+                    ns.RefreshKnownNameplates()
+                end
+                dropdown:Update()
+            end)
+        return
+    end
 
     local fields = {}
-    local units = {"days", "hours", "minutes"}
-    local limits = {days = 180, hours = 23, minutes = 59}
-    local shortLabels = {days = "d", hours = "h", minutes = "m"}
+    local units = {"days", "hours", "minutes", "seconds"}
+    local limits = {days = 180, hours = 23, minutes = 59, seconds = 59}
+    local shortLabels = {days = "d", hours = "h", minutes = "m", seconds = "s"}
     local custom = CreateFrame("Frame", nil, row)
-    custom:SetSize(240, 24)
+    custom:SetSize(288, 24)
     custom:SetPoint("TOPLEFT", row, "TOPLEFT", x, -32)
     local customSelected = false
     local forever, customOption = {"Forever"}, {"Custom..."}
@@ -339,8 +354,10 @@ local function AddRetentionDropdown(row, key, x, relayout)
         if not duration.enabled then return forever end
         if not customSelected then
             for _, preset in ipairs(RETENTION_PRESETS) do
-                if duration.days == preset[2] and duration.hours == preset[3]
-                    and duration.minutes == preset[4] then return preset end
+                if (duration.days or 0) == preset[2] and (duration.hours or 0) == preset[3]
+                    and (duration.minutes or 0) == preset[4] and (duration.seconds or 0) == (preset[5] or 0) then
+                    return preset
+                end
             end
         end
         return customOption
@@ -368,7 +385,7 @@ local function AddRetentionDropdown(row, key, x, relayout)
             local value = math.floor(tonumber(fields[unit]:GetText()) or 0)
             duration[unit] = math.max(0, math.min(limits[unit], value))
         end
-        if duration.days + duration.hours + duration.minutes == 0 then duration.minutes = 1 end
+        if duration.days + duration.hours + duration.minutes + duration.seconds == 0 then duration.minutes = 1 end
         Refresh()
     end
 
@@ -397,6 +414,9 @@ local function AddRetentionDropdown(row, key, x, relayout)
         customSelected = option == customOption
         if option[2] then
             duration.days, duration.hours, duration.minutes = option[2], option[3], option[4]
+            duration.seconds = option[5] or 0
+        else
+            duration.seconds = duration.seconds or 0
         end
         Refresh()
     end
@@ -654,6 +674,11 @@ local function BuildHomePage(parent)
                 print("|cff33ff99KnownPlayers:|r WoW could not change nameplate clicks.")
             end
         end, function() return KnownPlayersSettings.nameplatesClickable ~= false end)
+    local badgeClicks = Checkbox(content, 17, 0, "Clickable chat badges", KnownPlayersSettings.chatBadgesClickable,
+        function(checked)
+            KnownPlayersSettings.chatBadgesClickable = checked
+            ns.RefreshKnownNameplates()
+        end, function() return KnownPlayersSettings.chatBadgesClickable end)
     local minimap = Checkbox(content, 17, 0, "Show minimap button",
         KnownPlayersSettings.showMinimapButton, function(checked)
             KnownPlayersSettings.showMinimapButton = checked
@@ -709,11 +734,12 @@ local function BuildHomePage(parent)
         local setupBottom = layoutSetup({player = players, npc = npcPlates, always = players or npcPlates},
             messages, filterBottom - 12)
         local filteringBottom = setupBottom or filterBottom
-        local groupHeight = optionStep + minimap:GetHeight()
+        local groupHeight = 2 * optionStep + minimap:GetHeight()
         local gap = math.max(18, (scroller:GetHeight() + filteringBottom - groupHeight) / 2)
         local optionsY = filteringBottom - gap
         PlaceAt(clickable, content, 17, optionsY)
-        PlaceAt(minimap, content, 17, optionsY - optionStep)
+        PlaceAt(badgeClicks, content, 17, optionsY - optionStep)
+        PlaceAt(minimap, content, 17, optionsY - 2 * optionStep)
         content:SetHeight(-filteringBottom + groupHeight + 2 * gap)
     end
     playerFilter:HookScript("OnClick", Refresh)
@@ -755,20 +781,25 @@ end
 
 local function AddPriorityTable(body, top, options)
     local orderKey = options.orderKey
-    local priorityX = options.player and TRACKING_CONTROLS.priorityX or 225
-    Label(body, options.player and "Track category" or "Show category", TABLE_LEFT + 6, top, "GameFontNormalSmall")
+    Label(body, options.player and "Track category" or "Show category",
+        TABLE_LEFT + TRACKING_CONTROLS.trackingX + 6, top, "GameFontNormalSmall")
     if options.player then
         Label(body, "Remember for", TABLE_LEFT + TRACKING_CONTROLS.durationX + 3, top, "GameFontNormalSmall")
-        local manageX = priorityX + 2 * TRACKING_CONTROLS.arrow + TRACKING_CONTROLS.arrowGap + TRACKING_CONTROLS.gap
-        Label(body, "Saved players", TABLE_LEFT + manageX, top, "GameFontNormalSmall")
+        Label(body, "Saved players", TABLE_LEFT + TRACKING_CONTROLS.manageX, top, "GameFontNormalSmall")
     end
-    Label(body, "Priority", TABLE_LEFT + priorityX + 4, top, "GameFontNormalSmall")
 
     local rows = {}
+    local scroller = body:GetParent()
+    local guide = body:CreateTexture(nil, "OVERLAY")
+    guide:SetColorTexture(0.96, 0.77, 0.33, 1)
+    guide:SetHeight(2)
+    guide:Hide()
+    local drag
+
     local function Layout()
         local order = KnownPlayersSettings[orderKey]
         local y = top - 22
-        for index, key in ipairs(order) do
+        for _, key in ipairs(order) do
             local row = rows[key]
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", body, "TOPLEFT", TABLE_LEFT, y)
@@ -778,24 +809,51 @@ local function AddPriorityTable(body, top, options)
                 label:SetText(options.getLabel(key))
                 row.avoidLabelButton:SetSize(label:GetStringWidth(), label:GetStringHeight())
             end
-            row.up:SetEnabled(index > 1)
-            row.down:SetEnabled(index < #order)
             y = y - row:GetHeight()
         end
         if options.afterRows then options.afterRows(y)
         else body:SetHeight(-y + 16) end
     end
 
-    local function Move(key, delta)
-        local order = KnownPlayersSettings[orderKey]
-        for index, current in ipairs(order) do
-            if current == key and order[index + delta] then
-                order[index], order[index + delta] = order[index + delta], current
-                Layout()
-                ns.RefreshKnownNameplates()
-                return
+    local function DropIndex(elapsed)
+        if drag.order ~= KnownPlayersSettings[orderKey] then return end
+        local scale = scroller:GetEffectiveScale()
+        if not scale or scale <= 0 then return end
+        local x, y = GetCursorPosition()
+        x, y = x / scale, y / scale
+        local left, right, upper, lower = scroller:GetLeft(), scroller:GetRight(), scroller:GetTop(), scroller:GetBottom()
+        if not (left and right and upper and lower) or x < left or x > right or y < lower or y > upper then return end
+        if elapsed then
+            local direction = y > upper - 18 and -1 or (y < lower + 18 and 1 or 0)
+            if direction ~= 0 then
+                local scroll = scroller:GetVerticalScroll()
+                local nextScroll = math.max(0, math.min(scroller:GetVerticalScrollRange(), scroll + direction * 190 * elapsed))
+                if nextScroll ~= scroll then scroller:SetVerticalScroll(nextScroll) end
             end
         end
+        for index, key in ipairs(drag.order) do
+            local bottom = rows[key]:GetBottom()
+            if bottom and y >= bottom then return index end
+        end
+        return #drag.order
+    end
+
+    local function Preview(_, elapsed)
+        local destination = DropIndex(elapsed)
+        if not destination or destination == drag.index then guide:Hide(); return end
+        local row = rows[drag.order[destination]]
+        local edge = destination < drag.index and "TOP" or "BOTTOM"
+        guide:ClearAllPoints()
+        guide:SetPoint("LEFT", row, edge .. "LEFT")
+        guide:SetPoint("RIGHT", row, edge .. "RIGHT")
+        guide:Show()
+    end
+
+    local function CancelDrag()
+        if not drag then return end
+        body:SetScript("OnUpdate", nil)
+        guide:Hide()
+        drag = nil
     end
 
     local ready = false
@@ -803,14 +861,48 @@ local function AddPriorityTable(body, top, options)
         local row = CreateFrame("Frame", nil, body)
         row:SetSize(CONTENT_WIDTH - TABLE_LEFT - CONTENT_RIGHT_PADDING, options.rowHeight or ROW_HEIGHT)
         rows[key] = row
-        row.tracking = Checkbox(row, 0, -1, options.getLabel(key), options.enabled(key), function(checked)
+        local handle = CreateFrame("Button", nil, row)
+        handle:SetSize(TRACKING_CONTROLS.handle, 25)
+        handle:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
+        handle:EnableMouse(true)
+        handle:RegisterForDrag("LeftButton")
+        for dot = 0, 5 do
+            local grip = handle:CreateTexture(nil, "ARTWORK")
+            grip:SetColorTexture(0.75, 0.75, 0.75, 1)
+            grip:SetSize(3, 3)
+            grip:SetPoint("CENTER", handle, "CENTER", dot % 2 == 0 and -3 or 3, 5 - 5 * math.floor(dot / 2))
+        end
+        AddControlTooltip(handle, "Drag to change priority")
+        handle:SetScript("OnDragStart", function(self)
+            CancelDrag()
+            local order = KnownPlayersSettings[orderKey]
+            for index, current in ipairs(order) do
+                if current == key then
+                    drag = {handle = self, order = order, index = index}
+                    body:SetScript("OnUpdate", Preview)
+                    Preview()
+                    return
+                end
+            end
+        end)
+        handle:SetScript("OnDragStop", function(self)
+            if not drag or drag.handle ~= self then return end
+            local order, from = drag.order, drag.index
+            local destination = DropIndex()
+            CancelDrag()
+            if not destination or destination == from or order[from] ~= key then return end
+            table.remove(order, from)
+            table.insert(order, destination, key)
+            RefreshSettingsControls()
+            ns.RefreshKnownNameplates()
+        end)
+        handle:HookScript("OnHide", function(self)
+            if drag and drag.handle == self then CancelDrag() end
+        end)
+        row.tracking = Checkbox(row, TRACKING_CONTROLS.trackingX, -1, options.getLabel(key), options.enabled(key), function(checked)
             options.setEnabled(key, checked)
         end)
         if options.player and key == "avoid" then AddAvoidTrackingLabel(row) end
-        row.up = PriorityButton(row, "top", function() Move(key, -1) end)
-        row.up:SetPoint("TOPLEFT", row, "TOPLEFT", priorityX, -1)
-        row.down = PriorityButton(row, "bottom", function() Move(key, 1) end)
-        row.down:SetPoint("LEFT", row.up, "RIGHT", TRACKING_CONTROLS.arrowGap, 0)
         if options.player then
             AddRetentionDropdown(row, key, TRACKING_CONTROLS.durationX, function()
                 if ready then Layout() end
@@ -818,7 +910,7 @@ local function AddPriorityTable(body, top, options)
             local manage = Button(row, "Manage", TRACKING_CONTROLS.manage, function()
                 ns.OpenPlayerList(key, options.page)
             end)
-            manage:SetPoint("LEFT", row.down, "RIGHT", TRACKING_CONTROLS.gap, 0)
+            manage:SetPoint("TOPLEFT", row, "TOPLEFT", TRACKING_CONTROLS.manageX, -1)
         end
     end
     ready = true
@@ -835,7 +927,8 @@ end
 local function BuildPlayerPage(parent)
     local page, body = NewScrollingPage(parent)
     Label(body, "The highest enabled category sets the color. Use Manage to open its player list.", 21, -14)
-    AddPriorityTable(body, -44, {
+    Label(body, "Chat memory is tied to each chat category’s Remember for setting.", 21, -33, "GameFontHighlightSmall")
+    AddPriorityTable(body, -56, {
         player = true,
         page = page,
         orderKey = "nameplateColorOrder",

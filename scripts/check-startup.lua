@@ -32,6 +32,8 @@ end})
 function widget:RegisterEvent(event) self.events[event] = true end
 function widget:UnregisterEvent(event) self.events[event] = nil end
 function widget:SetScript(script, handler) self[script] = handler end
+function widget:GetParent() return self.parent end
+function widget:RegisterForDrag(button) self.dragButton = button end
 function widget:SetupMenu(callback) self.menuSetup = callback end
 function widget:SetSelectionText(callback) self.selectionText = callback end
 function widget:HookScript(script, handler)
@@ -169,7 +171,9 @@ for _, frame in ipairs(frames) do
 end
 assert(centeredScroller, "Appearance should make room for the scrollbar when content overflows")
 
-local playerFilter, npcFilter, clickToggle, minimapToggle, backupsButton, resetButton
+local playerFilter, npcFilter, clickToggle, badgeClickToggle, minimapToggle, backupsButton, resetButton
+local chatKeys = {["Whisper"] = "whisper", ["General Chat"] = "generalChat", ["Trade Chat"] = "tradeChat", ["Yells"] = "yell"}
+local chatRows, targetRow = {}, nil
 for _, frame in ipairs(frames) do
     if frame.Text and frame.Text.text == "Enable player nameplate filtering" then
         playerFilter = frame
@@ -177,6 +181,12 @@ for _, frame in ipairs(frames) do
         npcFilter = frame
     elseif frame.Text and frame.Text.text == "Clickable nameplates" then
         clickToggle = frame
+    elseif frame.Text and frame.Text.text == "Clickable chat badges" then
+        badgeClickToggle = frame
+    elseif frame.Text and chatKeys[frame.Text.text] then
+        chatRows[chatKeys[frame.Text.text]] = frame.parent
+    elseif frame.Text and frame.Text.text == "Target" then
+        targetRow = frame.parent
     elseif frame.Text and frame.Text.text == "Show minimap button" then
         minimapToggle = frame
     elseif frame:GetText() == "Backup & Restore" then
@@ -188,12 +198,14 @@ end
 assert(playerFilter and npcFilter and playerFilter.topOffset > npcFilter.topOffset,
     "Both nameplate filtering toggles must be available on the main page")
 assert(clickToggle and clickToggle.parent == npcFilter.parent and clickToggle.topOffset < npcFilter.topOffset)
+assert(badgeClickToggle and badgeClickToggle.parent == clickToggle.parent
+    and badgeClickToggle.topOffset < clickToggle.topOffset and badgeClickToggle.leftOffset == clickToggle.leftOffset)
 assert(minimapToggle and minimapToggle.parent == clickToggle.parent
-    and minimapToggle.topOffset < clickToggle.topOffset and minimapToggle.leftOffset == clickToggle.leftOffset)
+    and minimapToggle.topOffset < badgeClickToggle.topOffset and minimapToggle.leftOffset == clickToggle.leftOffset)
 local homeContent = clickToggle.parent
 local homeScroller = homeContent.parent
 local homePage = homeScroller.parent
-local versionLabel, repositoryLabel, setupCard
+local versionLabel, repositoryLabel, setupCard, chatMemoryLabel
 for _, label in ipairs(fontStrings) do
     local value = label:GetText()
     if label.parent == homePage or label.parent == clickToggle.parent then
@@ -202,7 +214,80 @@ for _, label in ipairs(fontStrings) do
         if value == "https://github.com/Martnat8/KnownPlayers" then repositoryLabel = label end
     end
     if value == "Nameplate setup" and label.parent.parent == homeContent then setupCard = label.parent end
+    assert(value ~= "Chat Memory", "Chat memory must use the category controls")
+    if value == "Chat memory is tied to each chat category’s Remember for setting." then chatMemoryLabel = label end
 end
+assert(chatMemoryLabel and chatMemoryLabel.parent ~= homeContent)
+local function RetentionMenu(row)
+    assert(row)
+    for _, frame in ipairs(frames) do
+        if frame.parent == row and frame.menuSetup then return frame end
+    end
+end
+for _, key in pairs(chatKeys) do
+    local dropdown = assert(RetentionMenu(chatRows[key]))
+    assert(dropdown.selectionText() == (key == "whisper" and "30 seconds" or "1 minute"))
+    local memoryOptions = {["30 seconds"] = 30, ["1 minute"] = 60, ["2 minutes"] = 120, ["5 minutes"] = 300}
+    dropdown.menuSetup(nil, {CreateRadio = function(_, label, _, select, option)
+        local seconds = assert(memoryOptions[label], "Unexpected chat retention option: " .. label)
+        select(option)
+        assert(ns.GetCategoryRetentionSeconds(key) == seconds and dropdown.selectionText() == label)
+        memoryOptions[label] = nil
+    end})
+    assert(not next(memoryOptions), "Every short chat retention option should be available")
+    for _, frame in ipairs(frames) do
+        assert(not (frame.OnEditFocusLost and frame.parent.parent == chatRows[key]), "Chat timers have no edit fields")
+    end
+end
+local whisperTimer = ns.GetCategoryRetention("whisper")
+whisperTimer.enabled = false
+ns.InitializeDatabase()
+assert(RetentionMenu(chatRows.whisper).selectionText() == "30 seconds")
+assert(RetentionMenu(chatRows.generalChat).selectionText() == "5 minutes")
+local targetOptions = {}
+RetentionMenu(targetRow).menuSetup(nil, {CreateRadio = function(_, label) targetOptions[label] = true end})
+assert(targetOptions["Forever"] and targetOptions["Custom..."] and targetOptions["1 hour"])
+
+local order = KnownPlayersSettings.nameplateColorOrder
+assert(table.concat(order, ",", 1, 3) == "yell,tradeChat,generalChat")
+local priorityBody, dragHandle = chatRows.yell.parent, nil
+local priorityScroller = priorityBody.parent
+local cursorX, cursorY = 160, 0
+local function SetCursorAtRow(row) cursorY = (row:GetBottom() + 8) * 2 end
+local scroll = 0
+function GetCursorPosition() return cursorX, cursorY end
+function priorityScroller:GetEffectiveScale() return 2 end
+function priorityScroller:GetLeft() return 20 end
+function priorityScroller:GetRight() return 485 end
+function priorityScroller:GetTop() return 540 end
+function priorityScroller:GetBottom() return 40 end
+function priorityScroller:GetVerticalScroll() return scroll end
+function priorityScroller:GetVerticalScrollRange() return 100 end
+function priorityScroller:SetVerticalScroll(offset) scroll = offset end
+for _, frame in ipairs(frames) do
+    if frame.parent == priorityBody and frame:GetHeight() == 31 then
+        function frame:GetBottom() return priorityScroller:GetTop() + self.topOffset - self:GetHeight() + scroll end
+    elseif frame.parent == chatRows.yell and frame.OnDragStart then
+        dragHandle = frame
+    end
+end
+assert(dragHandle and dragHandle.dragButton == "LeftButton" and dragHandle.leftOffset == 0)
+assert(chatRows.yell.tracking.leftOffset > dragHandle.leftOffset)
+SetCursorAtRow(chatRows.yell)
+dragHandle:OnDragStart()
+cursorY = 82
+priorityBody:OnUpdate(0.1)
+assert(scroll > 0 and order[1] == "yell", "Scrolling while dragging must leave the saved order intact")
+SetCursorAtRow(targetRow)
+dragHandle:OnDragStop()
+assert(order[#order] == "yell" and order[1] == "tradeChat", "A drop should move the row to its new priority")
+ns.InitializeNameplateColors()
+assert(KnownPlayersSettings.nameplateColorOrder[#order] == "yell", "A later initialization must preserve manual ordering")
+SetCursorAtRow(chatRows.yell)
+dragHandle:OnDragStart()
+cursorX = 0
+dragHandle:OnDragStop()
+assert(KnownPlayersSettings.nameplateColorOrder[#order] == "yell", "Dropping outside the table should cancel")
 assert(versionLabel and repositoryLabel and repositoryLabel.bottomLeftTarget == homePage
     and repositoryLabel.bottomLeftPoint == "BOTTOMLEFT" and versionLabel.bottomLeftTarget == repositoryLabel
     and versionLabel.bottomLeftPoint == "TOPLEFT")
@@ -238,12 +323,19 @@ npcFilter:OnClick()
 assert(not setupCard:IsShown())
 CheckSectionGaps(npcFilter.topOffset - npcFilter:GetHeight())
 assert(clickToggle:GetChecked() and hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
+assert(badgeClickToggle:GetChecked() and badgeClickToggle.parent == clickToggle.parent)
 clickToggle:SetChecked(false)
 clickToggle:OnClick()
 assert(not KnownPlayersSettings.nameplatesClickable and hitTestInsets[0][1] > 100 and hitTestInsets[1][4] > 100)
+assert(KnownPlayersSettings.chatBadgesClickable)
+badgeClickToggle:SetChecked(false)
+badgeClickToggle:OnClick()
+assert(not KnownPlayersSettings.chatBadgesClickable and not KnownPlayersSettings.nameplatesClickable
+    and hitTestInsets[0][1] > 100 and hitTestInsets[1][4] > 100)
 clickToggle:SetChecked(true)
 clickToggle:OnClick()
 assert(KnownPlayersSettings.nameplatesClickable and hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
+assert(not KnownPlayersSettings.chatBadgesClickable)
 
 local npcDistanceSlider, appearanceEvents
 for _, frame in ipairs(frames) do

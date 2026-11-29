@@ -13,6 +13,7 @@ end
 
 local function PruneExpiredRecords()
     local now = time()
+    ns.PruneRecentChatMessages(now)
     local players = ns.PruneExpiredPlayers(now)
     local npcs = ns.PruneExpiredNPCs(now)
     if players + npcs > 0 then

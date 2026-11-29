@@ -49,7 +49,7 @@ rosterFrame:SetScript("OnEvent", function()
 end)
 
 -- Chat events supply the other player's name as their second argument.
-local function NormalizeWhisperName(sender, guid, selfRealm)
+local function NormalizeChatName(sender, guid, selfRealm)
     sender = ns.SafeString(sender)
     if not sender or sender == UNKNOWNOBJECT then
         return nil
@@ -79,30 +79,88 @@ local function NormalizeWhisperName(sender, guid, selfRealm)
     return key, realm
 end
 
-local whisperFrame = CreateFrame("Frame")
-whisperFrame:RegisterEvent("CHAT_MSG_WHISPER")
-whisperFrame:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
-whisperFrame:SetScript("OnEvent", function(_, _, ...)
-    local sender = select(2, ...)
-    local guid = ns.SafePlayerGUID(select(12, ...))
-    if not KnownPlayersDB or not KnownPlayersSettings
-        or not KnownPlayersSettings.trackWhispers then
-        return
+local recentChat = {} -- Session-only, keyed by character GUID and public chat category.
+
+local function MessageExpiry(message, category)
+    local duration = ns.GetCategoryRetentionSeconds(category)
+    return duration and message.received + duration or math.huge
+end
+
+function ns.PruneRecentChatMessages(now)
+    for guid, messages in pairs(recentChat) do
+        for category, message in pairs(messages) do
+            if MessageExpiry(message, category) <= now then messages[category] = nil end
+        end
+        if not next(messages) then recentChat[guid] = nil end
     end
+end
+
+function ns.ClearRecentChatMessages(guid, category)
+    guid = ns.SafePlayerGUID(guid)
+    local messages = guid and recentChat[guid]
+    if not messages then return end
+    if category then messages[category] = nil end
+    if not category or not next(messages) then recentChat[guid] = nil end
+end
+
+function ns.GetRecentChatMessage(guid, category)
+    local messages = recentChat[guid]
+    local message = messages and messages[category]
+    if message then
+        local expires = MessageExpiry(message, category)
+        if expires > time() and ns.CategoryTrackingEnabled(category) then return message.text, expires end
+    end
+end
+
+local CHAT_CATEGORIES = {
+    CHAT_MSG_WHISPER = "whisper",
+    CHAT_MSG_WHISPER_INFORM = "whisper",
+    CHAT_MSG_YELL = "yell",
+}
+local TRADE_ZONE_CHANNEL_ID = 2 -- Built-in ChatChannels record, independent of the display number.
+local chatFrame = CreateFrame("Frame")
+chatFrame:RegisterEvent("CHAT_MSG_CHANNEL")
+for event in pairs(CHAT_CATEGORIES) do chatFrame:RegisterEvent(event) end
+chatFrame:SetScript("OnEvent", function(_, event, ...)
+    if not KnownPlayersDB or not KnownPlayersSettings then return end
+    local category = CHAT_CATEGORIES[event]
+    if event == "CHAT_MSG_CHANNEL" then
+        if not KnownPlayersSettings.trackGeneralChat and not KnownPlayersSettings.trackTradeChat then return end
+        local zoneChannelID = select(7, ...)
+        if not ns.IsAccessibleValue(zoneChannelID) or type(zoneChannelID) ~= "number" or zoneChannelID <= 0 then return end
+        if zoneChannelID == TRADE_ZONE_CHANNEL_ID then
+            category = "tradeChat"
+        elseif C_ChatInfo and type(C_ChatInfo.GetGeneralChannelID) == "function"
+            and zoneChannelID == C_ChatInfo.GetGeneralChannelID() then
+            category = "generalChat"
+        end
+    end
+    if not ns.CategoryTrackingEnabled(category) then return end
+    local guid = ns.SafePlayerGUID(select(12, ...))
+    -- Public chat requires a confirmed character, rather than a name alone.
+    if category ~= "whisper" and not guid then return end
 
     local selfKey, _, selfRealm = ns.PlayerKeyFromUnit("player")
-    local key, realm = NormalizeWhisperName(sender, guid, selfRealm)
+    local key, realm = NormalizeChatName(select(2, ...), guid, selfRealm)
     if not key then
         return
     end
 
-    -- Do not retain your own character if the client reports a self-whisper.
+    -- Public messages and self-whispers can report our own character.
     if (selfKey and key:lower() == selfKey:lower())
         or (guid and guid == ns.SafeUnitGUID("player")) then
         return
     end
 
-    ns.RememberPlayer(key, "whisper", nil, guid, realm)
+    local record = ns.RememberPlayer(key, category, nil, guid, realm)
+    if category ~= "whisper" and record then
+        local text = ns.SafeString((...))
+        if text then
+            local messages = recentChat[guid] or {}
+            recentChat[guid] = messages
+            messages[category] = {text = text, received = time()}
+        end
+    end
 end)
 
 -- Opening a trade window constitutes an encounter, even if the trade
@@ -297,8 +355,6 @@ guildFrame:SetScript("OnEvent", function(_, event, unit)
 end)
 
 
--- Targeting and inspecting are separate encounters. Neither action is
--- inferred from the other; a player may legitimately have both categories.
 local targetFrame = CreateFrame("Frame")
 targetFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
 targetFrame:SetScript("OnEvent", function()
@@ -309,20 +365,3 @@ targetFrame:SetScript("OnEvent", function()
     -- Recognize the new encounter before the filter decides which plates to hide.
     if ns.OnNameplateTargetChanged then ns.OnNameplateTargetChanged() end
 end)
-
--- InspectUnit is the Blizzard UI entry point for a player-initiated
--- inspection. Hooking it, rather than INSPECT_READY, avoids recording
--- background inspect-data requests from unrelated addons.
-if type(InspectUnit) == "function" and type(hooksecurefunc) == "function" then
-    hooksecurefunc("InspectUnit", function(unit)
-        if not KnownPlayersDB or not KnownPlayersSettings
-            or not KnownPlayersSettings.trackInspects then
-            return
-        end
-        local key, guid
-        if type(unit) == "string" then key, guid = GetPlayerKey(unit) end
-        if key then
-            ns.RememberPlayer(key, "inspect", nil, guid, nil, unit)
-        end
-    end)
-end

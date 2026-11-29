@@ -10,7 +10,7 @@ Maybe you trade with someone in town, exchange a few whispers, or group up for a
 
 ## Features
 
-- Recognize players through trade, party, raid, guild, whispers, targeting, and inspecting.
+- Recognize players through trade, party, raid, guild, whispers, targeting, and optional public chat tracking.
 - Open searchable category lists from the tracking settings, with player history, individual removal, and clear-list controls.
 - See class and race icons and filter by class in player lists.
 - Optionally open a tabbed settings window with adjustable height from a minimap button that MinimapButtonButton can collect.

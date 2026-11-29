@@ -7,15 +7,18 @@ ns.PlayerCategories = {
     {key = "guild", label = "Guild", tracking = "trackGuild"},
     {key = "whisper", label = "Whisper", tracking = "trackWhispers"},
     {key = "target", label = "Target", tracking = "trackTargets"},
-    {key = "inspect", label = "Inspect", tracking = "trackInspects"},
     {key = "manual", label = "Manually Remembered", tracking = "trackManual"},
     {key = "avoid", label = "Avoid", tracking = "trackAvoid"},
+    {key = "generalChat", label = "General Chat", tracking = "trackGeneralChat", publicChat = true},
+    {key = "tradeChat", label = "Trade Chat", tracking = "trackTradeChat", publicChat = true},
+    {key = "yell", label = "Yells", tracking = "trackYells", publicChat = true},
 }
 
 local categories = {}
 for _, category in ipairs(ns.PlayerCategories) do categories[category.key] = category end
 ns.PlayerCategoryByKey = categories
 ns.AssociatedCategory = {key = "associated", label = "Known Battle.net Alts", tracking = "trackBattleNetAssociations"}
+ns.ChatRetentionChoices = {{30, "30 seconds"}, {60, "1 minute"}, {120, "2 minutes"}, {300, "5 minutes"}}
 
 function ns.GetPlayerCategoryLabel(key)
     if key == "avoid" and KnownPlayersSettings and KnownPlayersSettings.useAlternateAvoidName then

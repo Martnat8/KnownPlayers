@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Add separate opt-in General Chat, Trade Chat, and Yells lists, with nameplate colors and chat badges.
+- Place chat badges on both sides of the name and let them open a local bubble with the latest message.
+- Add a separate click toggle for chat badges on the main settings page.
+- Mirror lone chat badges and use each chat category’s Remember for setting for message memory.
+- Limit chat retention choices to 30 seconds, 1 minute, 2 minutes, and 5 minutes. New public-chat categories default to one minute.
+- Give Yells, Trade Chat, and General Chat the highest default nameplate priorities and add drag handles for reordering.
+- Lower NPC names into the space left by hidden health bars.
+- Remove Inspect tracking and carry over notes, tags, and favorites from Inspect-only records to Manually Remembered.
+
 ## [0.5.3b13] - 2026-11-28
 
 - Move KnownPlayers player portrait actions below Interact, with their own divider and heading.

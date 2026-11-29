@@ -1,13 +1,16 @@
 local addonName, ns = ...
 
-local DEFAULT_ORDER = { "avoid", "manual", "guild", "associated", "raid", "party", "trade", "whisper", "inspect", "target" }
+local DEFAULT_ORDER = {"yell", "tradeChat", "generalChat", "avoid", "manual", "guild", "associated",
+    "raid", "party", "trade", "whisper", "target"}
 local DEFAULT_COLORS = {
     trade = {1.0, 0.82, 0.40}, guild = {0.40, 0.85, 0.55},
     associated = {0.40, 0.67, 1.0}, whisper = {0.72, 0.55, 1.0},
     raid = {1.0, 0.53, 0.30}, party = {0.34, 0.85, 0.82},
-    inspect = {0.72, 0.72, 0.72}, target = {1.0, 1.0, 1.0},
+    target = {1.0, 1.0, 1.0},
     manual = {1.0, 0.38, 0.65},
     avoid = {1.0, 0.20, 0.20},
+    generalChat = {0.68, 0.84, 1.0}, yell = {1.0, 0.69, 0.21},
+    tradeChat = {0.71, 1.0, 0.53},
 }
 -- Independent NPC name colors. No NPC identities or classifications are
 -- bundled; the color mapping only applies to QuestieDB's service categories
@@ -46,6 +49,7 @@ function ns.InitializeNameplateColors()
     local settings = KnownPlayersSettings
     settings.nameplateCategoryColors = type(settings.nameplateCategoryColors) == "table" and settings.nameplateCategoryColors or {}
     settings.nameplateColorOrder = type(settings.nameplateColorOrder) == "table" and settings.nameplateColorOrder or {}
+    settings.nameplateCategoryColors.inspect = nil
     for key, rgb in pairs(DEFAULT_COLORS) do
         local saved = settings.nameplateCategoryColors[key]
         if type(saved) ~= "table" or type(saved[1]) ~= "number" or type(saved[2]) ~= "number" or type(saved[3]) ~= "number" then
@@ -53,11 +57,19 @@ function ns.InitializeNameplateColors()
         end
     end
     local clean, seen = {}, {}
+    local upgradePriority = not settings.nameplatePriorityVersion
+    if upgradePriority then
+        for index = 1, 3 do
+            local key = DEFAULT_ORDER[index]
+            clean[index], seen[key] = key, true
+        end
+        settings.nameplatePriorityVersion = 1
+    end
     for _, key in ipairs(settings.nameplateColorOrder) do
         if DEFAULT_COLORS[key] and not seen[key] then clean[#clean+1] = key; seen[key] = true end
     end
-    if not seen.avoid then
-        table.insert(clean, 1, "avoid")
+    if upgradePriority and not seen.avoid then
+        table.insert(clean, 4, "avoid")
         seen.avoid = true
     end
     for _, key in ipairs(DEFAULT_ORDER) do

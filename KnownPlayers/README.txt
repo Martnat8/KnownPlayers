@@ -63,10 +63,12 @@ prompts before overwriting the selected sections. Use Show Backup Text on
 either tab if you need to see the full text.
 
 RETENTION
-On a fresh install or Reset Settings, Avoid, Manually Remembered, Raid, Party, Trade,
-and Whisper are set to Forever. Inspect defaults to 30 days and Target to
-six hours. Guild membership and linked alts follow their underlying guild
-or Battle.net relationship. Avoid starts at the top of the player color priority.
+On a fresh install or Reset Settings, Avoid, Manually Remembered, Raid, Party,
+and Trade are set to Forever. Whisper defaults to 30 seconds and Target to
+six hours. General Chat, Trade Chat, and Yells are off by default. When enabled,
+they default to one minute and take color priority in the order Yells, Trade Chat,
+General Chat, then Avoid. Guild membership and linked alts follow their underlying
+guild or Battle.net relationship.
 Each character sees their current guild's roster. Switching characters preserves
 the other guilds' saved records. A guild departure preserves personal notes and
 tags for the next time you recognize that player through another interaction.
@@ -77,8 +79,10 @@ its last interaction. Known for goes back to its first recorded interaction.
 
 PLAYER DATA
 One player record can contain multiple reasons: Trade, Party, Raid, Guild,
-Whisper, Target, Inspect, Manually Remembered, and Avoid. Removing a reason
-preserves the remaining reasons. NPC records are kept separately by creature
+Whisper, Target, General Chat, Trade Chat, Yells, Manually Remembered, and Avoid.
+Notes, tags, and favorites from Inspect-only records carry over to Manually
+Remembered. Removing a reason preserves the remaining reasons. NPC records are
+kept separately by creature
 ID. Battle.net associations are based on friends' observed characters and
 require a directly known character with a reason other than Avoid to anchor
 recognition. Toggle Avoid with the skull button next to Favorite or use

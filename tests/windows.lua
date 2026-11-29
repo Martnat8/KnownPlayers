@@ -18,6 +18,7 @@ function frameMethods:HookScript(script, callback)
     end
 end
 function frameMethods:IsShown() return self.shown end
+function frameMethods:GetParent() return self.parent end
 function frameMethods:IsVisible()
     return self.shown and (not self.parent or self.parent:IsVisible())
 end

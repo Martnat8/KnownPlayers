@@ -55,6 +55,10 @@ assert(manual.sections.players.bnet["Example#0000"] and not manual.sections.sett
 local settingsOnly = assert(ns.ReadBackup(assert(ns.ExportBackup({settings = true}))))
 assert(settingsOnly.sections.settings.showMinimapButton == false)
 assert(settingsOnly.sections.settings.nameplatesClickable == false)
+assert(settingsOnly.sections.settings.chatBadgesClickable == true)
+assert(settingsOnly.sections.settings.categoryRetention.whisper.seconds == 30)
+assert(settingsOnly.sections.settings.categoryRetention.generalChat.minutes == 1)
+assert(settingsOnly.sections.settings.nameplatePriorityVersion == 1)
 assert(settingsOnly.sections.settings.nameplateClickInsetsBackup == nil)
 assert(not settingsOnly.sections.settings.nameplateFilterMethod)
 assert(not settingsOnly.sections.players and not settingsOnly.sections.npcs)
@@ -386,7 +390,7 @@ KnownPlayersSettings = {
 ns.InitializeDatabase()
 ns.InitializeNameplateColors()
 assert(KnownPlayersSettings.playerHealthBarMode == "never" and KnownPlayersSettings.npcHealthBarMode == "never")
-assert(table.concat(KnownPlayersSettings.nameplateColorOrder, ",", 1, 3) == "avoid,trade,manual")
+assert(table.concat(KnownPlayersSettings.nameplateColorOrder, ",", 1, 6) == "yell,tradeChat,generalChat,avoid,trade,manual")
 assert(table.concat(ns.GetNPCNameplateColorOrder(), ",", 1, 2) == "trainer,vendor")
 local vendorColor, trainerColor = ns.GetNPCNameplateCategoryColor("vendor"), ns.GetNPCNameplateCategoryColor("trainer")
 assert(vendorColor[1] == 0xC7 / 255 and vendorColor[2] == 0xF0 / 255 and vendorColor[3] == 0)
@@ -419,7 +423,9 @@ KnownPlayersSettings.useAlternateAvoidName = false
 assert(ns.ApplyBackup(renamedListBackup, {settings = true}, "merge", false))
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags")
 local olderSettings = {version = 1, created = NOW, sections = {settings = {showMinimapButton = false}}}
+KnownPlayersSettings.chatBadgesClickable = false
 assert(ns.ApplyBackup(olderSettings, {settings = true}, "merge", false))
+assert(KnownPlayersSettings.chatBadgesClickable == false)
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags" and ns.PlayerHasCategory(ns.GetPlayer(avoidedKey), "avoid"))
 
 -- Upgrade the first-name/realm layout written for Forever before surnames were stored explicitly.
@@ -494,5 +500,24 @@ assert(ns.ApplyBackup(recovery, {players = true}, "replace", true))
 assert(ns.GetPlayer(legacyKey).note == "Synthetic note" and KnownPlayersSettings.showMinimapButton == false)
 assert(ns.GetRestorePoint("restoreSource") == recovery)
 assert(ns.DeleteRestorePoint("restoreSource", recovery) and not ns.GetRestorePoint("restoreSource"))
+
+-- Old Inspect records survive restore without reactivating Inspect as a category.
+local annotatedKey, unannotatedKey = "Archived-Note", "Archived-Encounter"
+local inspectBackup = {version = 1, created = NOW, sections = {players = {records = {
+    [annotatedKey] = {categories = {inspect = true}, note = "Synthetic archive note",
+        lastSeen = NOW - 10, categoryFirstSeen = {inspect = NOW - 40}, categoryLastSeen = {inspect = NOW - 10}},
+    [unannotatedKey] = {categories = {inspect = true}, lastSeen = NOW - 30},
+}}}}
+for _, localBackup in ipairs({false, true}) do
+    assert(ns.ApplyBackup(inspectBackup, {players = true}, "replace", localBackup))
+    local restoredInspect = assert(KnownPlayersDB.players[annotatedKey])
+    assert(restoredInspect.note == "Synthetic archive note" and restoredInspect.categories.manual)
+    assert(restoredInspect.lastSeen == NOW - 10 and restoredInspect.categoryFirstSeen.inspect == NOW - 40)
+    assert(not ns.HasPlayerCategory(KnownPlayersDB.players[unannotatedKey]) and ns.CountPlayers() == 1)
+    assert(inspectBackup.sections.players.records[annotatedKey].categories.inspect)
+    assert(ns.RemovePlayerCategory(annotatedKey, "manual"))
+    ns.MigratePlayerRecords()
+    assert(not KnownPlayersDB.players[annotatedKey])
+end
 
 io.write("Backup and restore checkpoints, portable sections, merge conflicts, and invalid imports passed.\n")

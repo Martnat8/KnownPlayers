@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.3b14] - 2026-11-29
+
 - Add separate opt-in General Chat, Trade Chat, and Yells lists, with nameplate colors and chat badges.
 - Place chat badges on both sides of the name and let them open a local bubble with the latest message.
 - Add a separate click toggle for chat badges on the main settings page.

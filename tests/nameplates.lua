@@ -477,26 +477,42 @@ Event("PLAYER_REGEN_DISABLED")
 Approx(playerFrame.alpha, 0.65, "reentering combat cancels the fade")
 combat = false
 
--- Enabled friendly player minions follow the player health-bar mode.
+-- The default keeps enabled friendly minions on the player health-bar mode.
 do
     local originalIsMinion, originalIsFriend, originalCVars = UnitIsMinion, UnitIsFriend, C_CVar
-    local minionsCVar = "1"
-    C_CVar = {GetCVar = function(name)
-        if name == "nameplateShowFriendlyPlayerMinions" then return minionsCVar end
-    end}
+    local originalCreatureType = UnitCreatureType
+    local minionCVars = {nameplateShowFriendlyPlayerMinions = "1", nameplateShowFriendlyPlayerTotems = "0",
+        UnitNameFriendlyMinionName = "1", UnitNameFriendlyTotemName = "0"}
+    C_CVar = {
+        GetCVar = function(name) return minionCVars[name] end,
+        SetCVar = function(name, value) minionCVars[name] = value end,
+    }
     UnitIsMinion = function(unit) return units[unit].minion == true end
     UnitIsFriend = function(_, unit) return units[unit].friendly == true end
+    UnitCreatureType = function(unit) return "Synthetic localized type", units[unit].creatureType end
     local friendlyPlate, hostilePlate = Plate(), Plate()
     local friendlyFrame, hostileFrame = UnitFrame(), UnitFrame()
-    Bind(friendlyPlate, friendlyFrame, "nameplateFriendlyPet", {name = "Synthetic Pet", minion = true, friendly = true})
-    Bind(hostilePlate, hostileFrame, "nameplateHostilePet", {name = "Hostile Pet", minion = true})
-    plates = {friendlyPlate, hostilePlate}
+    local totemPlate, totemFrame = Plate(), UnitFrame()
+    Bind(friendlyPlate, friendlyFrame, "nameplateFriendlyPet",
+        {name = "Synthetic Pet", minion = true, friendly = true, creatureType = 1})
+    Bind(hostilePlate, hostileFrame, "nameplateHostilePet", {name = "Hostile Pet", minion = true, creatureType = 1})
+    local totem = {name = "Synthetic Totem", minion = true, friendly = true, creatureType = 11}
+    Bind(totemPlate, totemFrame, "nameplateFriendlyTotem", totem)
+    plates = {friendlyPlate, hostilePlate, totemPlate}
     KnownPlayersSettings.nameDisplayMode = "first"
     ns.SetPlayerHealthBarMode("never")
     assert(friendlyFrame.alpha == 0 and friendlyPlate.labels[1].shown
         and friendlyPlate.labels[1].text == "Synthetic Pet" and not friendlyPlate.labels[2],
         "Never kept a health bar on an enabled friendly minion")
     assert(hostileFrame.alpha == 1 and not hostilePlate.labels[1])
+    assert(totemFrame.alpha == 1 and not totemPlate.labels[1], "disabled totems do not inherit the pet rule")
+    assert(ns.SetFriendlyMinionVisibility(true, true))
+    assert(ns.GetFriendlyMinionVisibility(true) and ns.GetFriendlyMinionVisibility())
+    assert(ns.SetFriendlyMinionVisibility(false))
+    assert(ns.GetFriendlyMinionVisibility(true) and not ns.GetFriendlyMinionVisibility())
+    assert(ns.SetFriendlyMinionVisibility(true))
+    assert(ns.SetFriendlyMinionVisibility(false, true))
+    assert(not ns.GetFriendlyMinionVisibility(true) and ns.GetFriendlyMinionVisibility())
     ns.SetKnownOnlyNameplates(false)
     assert(friendlyFrame.alpha == 1 and not friendlyPlate.labels[1].shown)
     ns.SetKnownOnlyNameplates(true)
@@ -523,11 +539,36 @@ do
         "Always did not restore a friendly minion health bar during combat")
     ns.SetPlayerHealthBarMode("never")
     combat = false
-    minionsCVar = "0"
+    minionCVars.nameplateShowFriendlyPlayerMinions = "0"
     ns.RefreshKnownNameplates()
     assert(friendlyFrame.alpha == 1 and not friendlyPlate.labels[1].shown)
+
+    -- Explicit rules apply independently even with player filtering disabled.
+    ns.SetKnownOnlyNameplates(false)
+    assert(ns.SetFriendlyMinionVisibility(true, true))
+    assert(minionCVars.nameplateShowFriendlyPlayerMinions == "0" and minionCVars.UnitNameFriendlyTotemName == "1")
+    KnownPlayersSettings.minionHealthBarMode, KnownPlayersSettings.totemHealthBarMode = "never", "combat"
+    KnownPlayersSettings.playerHealthBarMode, KnownPlayersSettings.npcHealthBarMode = "always", "always"
+    ns.RefreshKnownNameplates()
+    assert(friendlyFrame.alpha == 0 and hostileFrame.alpha == 0 and totemFrame.alpha == 0)
+    combat = true
+    Event("PLAYER_REGEN_DISABLED")
+    assert(friendlyFrame.alpha == 0 and hostileFrame.alpha == 0 and totemFrame.alpha == 1)
+    combat = false
+    Event("PLAYER_REGEN_ENABLED")
+    Tick(0.125)
+    Approx(totemFrame.alpha, 0.5, "totem-only combat mode fades the bar")
+    assert(friendlyFrame.alpha == 0 and hostileFrame.alpha == 0)
+    Tick(0.125)
+    assert(totemFrame.alpha == 0 and totemPlate.labels[1].shown)
+    totem.creatureType = inaccessible
+    ns.RefreshKnownNameplates()
+    assert(totemFrame.alpha == 1 and not totemPlate.labels[1].shown, "unknown type keeps the native bar")
+    KnownPlayersSettings.minionHealthBarMode, KnownPlayersSettings.totemHealthBarMode = nil, nil
+    ns.RefreshKnownNameplates()
     KnownPlayersSettings.nameDisplayMode = nil
     UnitIsMinion, UnitIsFriend, C_CVar = originalIsMinion, originalIsFriend, originalCVars
+    UnitCreatureType = originalCreatureType
 end
 
 -- Reset settings while WoW refuses CVar writes. Retry the saved values afterward.

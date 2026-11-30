@@ -38,6 +38,14 @@ function ns.IsPlayerMinion(unit)
     return ok and ns.IsAccessibleValue(result) and result == true
 end
 
+function ns.IsPlayerTotem(unit)
+    if type(UnitCreatureType) ~= "function" then return nil end
+    local ok, _, creatureType = pcall(UnitCreatureType, unit)
+    if ok and ns.IsAccessibleValue(creatureType) and type(creatureType) == "number" then
+        return creatureType == 11 -- Totem creature type, independent of locale.
+    end
+end
+
 -- A restricted comparison is unknown, so callers must test for true or false.
 function ns.CompareUnits(first, second)
     local ok, result = pcall(UnitIsUnit, first, second)

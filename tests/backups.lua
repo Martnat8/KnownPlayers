@@ -44,6 +44,7 @@ KnownPlayersSettings.nameplatesClickable = false
 KnownPlayersSettings.nameplateClickInsetsBackup = {[0] = {original = {1, 2, 3, 4}, applied = {1000, 1000, 1000, 1000}}}
 KnownPlayersSettings.nameplateFilterMethod = "alpha"
 KnownPlayersSettings.playerNameplateFilterMethod = "alpha"
+KnownPlayersSettings.minionHealthBarMode, KnownPlayersSettings.totemHealthBarMode = "combat", "never"
 ns.InitializeDatabase()
 assert(KnownPlayersSettings.nameplateFilterMethod == nil and KnownPlayersSettings.playerNameplateFilterMethod == nil)
 KnownPlayersSettings.overheadNameCVarsBackup = {UnitNameFriendlyPlayerName = "1"}
@@ -56,6 +57,8 @@ local settingsOnly = assert(ns.ReadBackup(assert(ns.ExportBackup({settings = tru
 assert(settingsOnly.sections.settings.showMinimapButton == false)
 assert(settingsOnly.sections.settings.nameplatesClickable == false)
 assert(settingsOnly.sections.settings.chatBadgesClickable == true)
+assert(settingsOnly.sections.settings.minionHealthBarMode == "combat"
+    and settingsOnly.sections.settings.totemHealthBarMode == "never")
 assert(settingsOnly.sections.settings.categoryRetention.whisper.seconds == 30)
 assert(settingsOnly.sections.settings.categoryRetention.generalChat.minutes == 1)
 assert(settingsOnly.sections.settings.nameplatePriorityVersion == 1)
@@ -86,11 +89,13 @@ C_EncodingUtil = oldCodec
 StaticPopupDialogs.KNOWNPLAYERS_RESET_SETTINGS.OnAccept()
 assert(KnownPlayersSettings.showMinimapButton == true and KnownPlayersDB.players[key] == record)
 assert(KnownPlayersSettings.nameplatesClickable == true and KnownPlayersSettings.nameplateClickInsetsBackup)
+assert(KnownPlayersSettings.minionHealthBarMode == "default" and KnownPlayersSettings.totemHealthBarMode == "default")
 assert(ns.GetRestorePoint("automatic").sections.settings.showMinimapButton == false)
 assert(not ns.GetRestorePoint("automatic").sections.players and not ns.GetRestorePoint("automatic").sections.npcs)
 assert(ns.ApplyBackup(ns.GetRestorePoint("automatic"), {settings = true}, "replace", true))
 assert(KnownPlayersSettings.showMinimapButton == false and KnownPlayersSettings.overheadNameCVarsBackup)
 assert(KnownPlayersSettings.nameplatesClickable == false and KnownPlayersSettings.nameplateClickInsetsBackup)
+assert(KnownPlayersSettings.minionHealthBarMode == "combat" and KnownPlayersSettings.totemHealthBarMode == "never")
 local favoriteOnly = ns.RememberPlayer("Pinned-Example-CAMWOW1", "manual", NOW)
 favoriteOnly.favorite = true
 local ordinaryKey = "Ordinary-Example-CAMWOW1"
@@ -424,8 +429,10 @@ assert(ns.ApplyBackup(renamedListBackup, {settings = true}, "merge", false))
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags")
 local olderSettings = {version = 1, created = NOW, sections = {settings = {showMinimapButton = false}}}
 KnownPlayersSettings.chatBadgesClickable = false
+KnownPlayersSettings.minionHealthBarMode, KnownPlayersSettings.totemHealthBarMode = "never", "always"
 assert(ns.ApplyBackup(olderSettings, {settings = true}, "merge", false))
 assert(KnownPlayersSettings.chatBadgesClickable == false)
+assert(KnownPlayersSettings.minionHealthBarMode == "never" and KnownPlayersSettings.totemHealthBarMode == "always")
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags" and ns.PlayerHasCategory(ns.GetPlayer(avoidedKey), "avoid"))
 
 -- Upgrade the first-name/realm layout written for Forever before surnames were stored explicitly.

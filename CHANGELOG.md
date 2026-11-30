@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Give totems and other minions separate visibility and health-bar controls.
+
 ## [0.5.3b14] - 2026-11-29
 
 - Add separate opt-in General Chat, Trade Chat, and Yells lists, with nameplate colors and chat badges.

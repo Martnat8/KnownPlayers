@@ -101,8 +101,13 @@ local function NameMode(value)
 end
 
 local function HealthMode(value)
-    if value ~= "always" and value ~= "combat" and value ~= "never" then Invalid() end
+    if not ns.IsHealthBarMode(value) then Invalid() end
     return value
+end
+
+local function SummonHealthMode(value)
+    if value == "default" then return value end
+    return HealthMode(value)
 end
 
 local function Settings(value)
@@ -113,6 +118,7 @@ local function Settings(value)
         nameplatesClickable = Boolean, chatBadgesClickable = Boolean,
         nameDisplayMode = NameMode, npcNameDisplayMode = NameMode,
         playerHealthBarMode = HealthMode, npcHealthBarMode = HealthMode,
+        minionHealthBarMode = SummonHealthMode, totemHealthBarMode = SummonHealthMode,
         showGuildInNamesOnly = Boolean, showNPCTitle = Boolean, useAlternateAvoidName = Boolean,
         nameplateCategoryColors = Colors, npcNameplateCategoryColors = Colors,
         nameplateColorOrder = Order, npcNameplateColorOrder = Order, nameplatePriorityVersion = Stamp,
@@ -458,6 +464,9 @@ function ns.ApplyBackup(snapshot, selection, mode, localBackup)
         end
         if plan.settings.chatBadgesClickable == nil then
             plan.settings.chatBadgesClickable = KnownPlayersSettings.chatBadgesClickable
+        end
+        for _, key in ipairs({"minionHealthBarMode", "totemHealthBarMode"}) do
+            if plan.settings[key] == nil then plan.settings[key] = KnownPlayersSettings[key] end
         end
     end
     local scans = plan.settings and ns.GetInitialTrackingScans(plan.settings) or {}

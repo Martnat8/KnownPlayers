@@ -204,18 +204,20 @@ local function Checkbox(parent, x, y, title, current, onClick, getCurrent)
     return button
 end
 
-local function AddFriendlyMinionVisibility(parent, x, y)
+local function AddFriendlyMinionVisibility(parent, x, y, isTotem)
+    local unitLabel = isTotem and "totems" or "minions"
     local toggle
     local function Refresh()
-        local visible, available = ns.GetFriendlyMinionVisibility()
+        local visible, available = ns.GetFriendlyMinionVisibility(isTotem)
         toggle:SetChecked(visible)
         toggle:SetEnabled(available and not InCombatLockdown())
     end
 
-    toggle = Checkbox(parent, x, y, "Show friendly player minions", false, function(checked)
-        if not InCombatLockdown() and not ns.SetFriendlyMinionVisibility(checked) then
-            print("|cff33ff99KnownPlayers:|r WoW could not change some friendly minion visibility settings.")
+    toggle = Checkbox(parent, x, y, "Show friendly " .. unitLabel, false, function(checked)
+        if not InCombatLockdown() and not ns.SetFriendlyMinionVisibility(checked, isTotem) then
+            print("|cff33ff99KnownPlayers:|r WoW could not change visibility for friendly " .. unitLabel .. ".")
         end
+        ns.RefreshKnownNameplates()
         Refresh()
     end)
     toggle:RegisterEvent("CVAR_UPDATE")
@@ -1001,6 +1003,7 @@ end
 
 local NAME_CHOICES = {{"full", "Full name"}, {"first", "First name"}}
 local HEALTH_CHOICES = {{"always", "Always"}, {"combat", "In combat"}, {"never", "Never"}}
+local SUMMON_HEALTH_CHOICES = {{"default", "Default"}, unpack(HEALTH_CHOICES)}
 
 local function AddAppearanceControls(box, isNPC)
     local padding = 12
@@ -1020,9 +1023,20 @@ local function AddAppearanceControls(box, isNPC)
         KnownPlayersSettings[extraKey] = checked
         ns.RefreshKnownNameplates()
     end, function() return KnownPlayersSettings[extraKey] end)
-    if not isNPC then AddFriendlyMinionVisibility(box, padding, -107) end
-    AddChoiceDropdown(box, padding, -165, width, "Health bar", HEALTH_CHOICES,
+    AddChoiceDropdown(box, padding, -135, width, "Health bar", HEALTH_CHOICES,
         function() return KnownPlayersSettings[healthKey] end, setHealth)
+end
+
+local function AddSummonAppearanceControls(box, isTotem)
+    local padding = 12
+    local healthKey = isTotem and "totemHealthBarMode" or "minionHealthBarMode"
+    Label(box, isTotem and "Totems" or "Minions", padding, -12, "GameFontNormal")
+    AddFriendlyMinionVisibility(box, padding, -35, isTotem)
+    AddChoiceDropdown(box, padding, -82, box:GetWidth() - 2 * padding, "Health bar", SUMMON_HEALTH_CHOICES,
+        function() return KnownPlayersSettings[healthKey] end, function(mode)
+            KnownPlayersSettings[healthKey] = mode
+            ns.RefreshKnownNameplates()
+        end)
 end
 
 local function AddNameplateSliders(page, body, anchor)
@@ -1132,12 +1146,23 @@ end
 
 local function BuildAppearancePage(parent)
     local page, body = NewScrollingPage(parent, true)
-    local appearanceTop, appearanceHeight = -14, 204
+    local appearanceTop, appearanceHeight = -14, 173
     local playerAppearance, npcAppearance =
         AddAppearanceBoxes(body, body, "TOPLEFT", TABLE_LEFT, appearanceTop, appearanceHeight)
     AddAppearanceControls(playerAppearance, false)
     AddAppearanceControls(npcAppearance, true)
-    local sliderTop = appearanceTop - appearanceHeight - 21
+    local summonGap, summonHeight = 12, 116
+    local minionAppearance, totemAppearance =
+        AddAppearanceBoxes(body, playerAppearance, "BOTTOMLEFT", 0, -summonGap, summonHeight)
+    AddSummonAppearanceControls(minionAppearance, false)
+    AddSummonAppearanceControls(totemAppearance, true)
+    local helpTop = appearanceTop - appearanceHeight - summonGap - summonHeight - 8
+    local summonHelp = Label(body,
+        "Default follows the player health-bar setting for friendly units while player filtering is on.",
+        TABLE_LEFT, helpTop, "GameFontHighlightSmall")
+    summonHelp:SetWidth(CONTENT_WIDTH - 2 * TABLE_LEFT)
+    summonHelp:SetJustifyH("LEFT")
+    local sliderTop = helpTop - summonHelp:GetStringHeight() - 15
     local heading = Label(body, "Distance and opacity", TABLE_LEFT, sliderTop, "GameFontNormal")
     local last, sliderHeight = AddNameplateSliders(page, body, heading)
     local colorHeight = 40 + math.max(#KnownPlayersSettings.nameplateColorOrder,

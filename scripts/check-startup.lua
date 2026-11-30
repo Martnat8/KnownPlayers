@@ -218,6 +218,29 @@ for _, label in ipairs(fontStrings) do
     if value == "Chat memory is tied to each chat category’s Remember for setting." then chatMemoryLabel = label end
 end
 assert(chatMemoryLabel and chatMemoryLabel.parent ~= homeContent)
+local summonSettingKeys = {Minions = "minionHealthBarMode", Totems = "totemHealthBarMode"}
+for _, label in ipairs(fontStrings) do
+    local key = summonSettingKeys[label:GetText()]
+    if key then
+        local choices = {Default = "default", Always = "always", ["In combat"] = "combat", Never = "never"}
+        local dropdown
+        for _, frame in ipairs(frames) do
+            if frame.parent == label.parent and frame.menuSetup then dropdown = frame end
+        end
+        assert(dropdown and dropdown.selectionText() == "Default")
+        dropdown.menuSetup(nil, {CreateRadio = function(_, text, _, select, option)
+            assert(choices[text] == option)
+            choices[text] = nil
+            select(option)
+            assert(KnownPlayersSettings[key] == option and dropdown.selectionText() == text)
+        end})
+        assert(not next(choices), "missing minion or totem health-bar option")
+        KnownPlayersSettings[key] = "default"
+        summonSettingKeys[label:GetText()] = nil
+    end
+end
+assert(not next(summonSettingKeys), "Appearance needs both minion and totem health-bar controls")
+
 local function RetentionMenu(row)
     assert(row)
     for _, frame in ipairs(frames) do

@@ -14,17 +14,17 @@ local friendlyMinionCVars = {
     "UnitNameFriendlyMinionName",
     "UnitNameFriendlyPetName",
     "UnitNameFriendlyGuardianName",
-    "UnitNameFriendlyTotemName",
 }
+local friendlyTotemCVars = {"UnitNameFriendlyTotemName", "nameplateShowFriendlyPlayerTotems"}
 for _, name in ipairs(friendlyMinionCVars) do
     nativePlayerNameCVars[#nativePlayerNameCVars + 1] = name
 end
+nativePlayerNameCVars[#nativePlayerNameCVars + 1] = friendlyTotemCVars[1]
 local firstFriendlyMinionPlateIndex = #friendlyMinionCVars + 1
 for _, name in ipairs({
     "nameplateShowFriendlyPlayerMinions",
     "nameplateShowFriendlyPlayerPets",
     "nameplateShowFriendlyPlayerGuardians",
-    "nameplateShowFriendlyPlayerTotems",
 }) do
     friendlyMinionCVars[#friendlyMinionCVars + 1] = name
 end
@@ -226,12 +226,14 @@ function ns.SyncNativeOverheadNames()
     syncingNativeNames = false
 end
 
-function ns.GetFriendlyMinionVisibility()
+function ns.GetFriendlyMinionVisibility(isTotem)
     -- During filtering, only the plate CVars determine what can be shown.
-    local first = KnownPlayersSettings.knownOnlyNameplates and firstFriendlyMinionPlateIndex or 1
+    local cvars = isTotem and friendlyTotemCVars or friendlyMinionCVars
+    local firstPlate = isTotem and 2 or firstFriendlyMinionPlateIndex
+    local first = KnownPlayersSettings.knownOnlyNameplates and firstPlate or 1
     local available, visible = false, false
-    for i = first, #friendlyMinionCVars do
-        local value = ReadNativeNameCVar(friendlyMinionCVars[i])
+    for i = first, #cvars do
+        local value = ReadNativeNameCVar(cvars[i])
         available = available or value ~= nil
         visible = visible or value == "1"
     end
@@ -239,12 +241,13 @@ function ns.GetFriendlyMinionVisibility()
     return visible, available and type(setter) == "function"
 end
 
-function ns.SetFriendlyMinionVisibility(visible)
+function ns.SetFriendlyMinionVisibility(visible, isTotem)
     if InCombatLockdown() then return false end
     ns.SyncNativeOverheadNames()
     local old = KnownPlayersSettings.knownOnlyNameplates and KnownPlayersSettings.overheadNameCVarsBackup
     local desired, applied = visible and "1" or "0", true
-    for _, name in ipairs(friendlyMinionCVars) do
+    local cvars = isTotem and friendlyTotemCVars or friendlyMinionCVars
+    for _, name in ipairs(cvars) do
         local current = ReadNativeNameCVar(name)
         if type(old) == "table" and old[name] then
             -- The native labels stay suppressed while filtering. Remember

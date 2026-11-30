@@ -130,9 +130,10 @@ refers to your own combat. Health bars fade as you leave combat where the
 addon can update the nameplate. WoW may limit changes to protected frames.
 With Known Only enabled, a player's pets, guardians, and totems follow that
 player's visibility when WoW supplies the owner's identity and a nameplate.
-Show friendly player minions under Character name controls whether friendly
-minions are shown at all. Their nameplates follow the player health-bar
-setting when enabled.
+Appearance has separate friendly visibility toggles and health-bar settings
+for totems and other minions. Each can use Always, In combat, Never, or Default.
+Default follows the player health-bar setting for enabled friendly minions
+and totems while Known Only is active. Other nameplates use WoW's bar by default.
 
 PRIVACY
 Saved character data and linked BattleTags remain local in WoW SavedVariables.

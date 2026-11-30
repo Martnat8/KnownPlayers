@@ -201,6 +201,10 @@ local function CopyDefaults(source, destination)
     end
 end
 
+function ns.IsHealthBarMode(mode)
+    return mode == "always" or mode == "combat" or mode == "never"
+end
+
 function ns.FillKnownPlayersSettingsDefaults(settings)
     settings.nameplateFilterMethod = nil
     settings.playerNameplateFilterMethod = nil
@@ -211,6 +215,8 @@ function ns.FillKnownPlayersSettingsDefaults(settings)
     settings.trackInspects = nil
     CopyDefaults(DEFAULT_SETTINGS, settings)
     settings.categoryRetention.inspect = nil
+    if not ns.IsHealthBarMode(settings.minionHealthBarMode) then settings.minionHealthBarMode = "default" end
+    if not ns.IsHealthBarMode(settings.totemHealthBarMode) then settings.totemHealthBarMode = "default" end
 end
 
 function ns.InitializeDatabase()
@@ -234,18 +240,14 @@ function ns.InitializeDatabase()
     ns.FillKnownPlayersSettingsDefaults(KnownPlayersSettings)
     -- Preserve the existing Show Health Bar preference on upgrade. A fresh
     -- install defaults to Always, while legacy Names Only maps to Never.
-    if KnownPlayersSettings.playerHealthBarMode ~= "always"
-        and KnownPlayersSettings.playerHealthBarMode ~= "combat"
-        and KnownPlayersSettings.playerHealthBarMode ~= "never" then
+    if not ns.IsHealthBarMode(KnownPlayersSettings.playerHealthBarMode) then
         KnownPlayersSettings.playerHealthBarMode =
             KnownPlayersSettings.namesOnlyNameplates and "never" or "always"
     end
     -- Keep the legacy boolean coherent for older consumers of SavedVariables.
     KnownPlayersSettings.namesOnlyNameplates =
         KnownPlayersSettings.playerHealthBarMode == "never"
-    if KnownPlayersSettings.npcHealthBarMode ~= "always"
-        and KnownPlayersSettings.npcHealthBarMode ~= "combat"
-        and KnownPlayersSettings.npcHealthBarMode ~= "never" then
+    if not ns.IsHealthBarMode(KnownPlayersSettings.npcHealthBarMode) then
         KnownPlayersSettings.npcHealthBarMode =
             KnownPlayersSettings.npcNamesOnlyNameplates and "never" or "always"
     end

@@ -361,7 +361,7 @@ local function UpdateNameLabelAppearance(plate, labels, delta)
         return
     end
     if current and delta and not labels.replacesNativeName then
-        local mode = labels.isNPC and NPCHealthBarMode() or PlayerHealthBarMode()
+        local mode = labels.healthBarMode
         local fade = combatFades[frame]
         if fade and mode == "combat" and not HealthBarVisible(mode) then
             fade.elapsed = math.min(COMBAT_FADE_SECONDS, fade.elapsed + delta)
@@ -456,7 +456,7 @@ local function GetNameSubtitle(unit, isNPC)
     end
 end
 
-local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, displayColor, fadeOnCombatEnd, chat)
+local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, mode, displayColor, fadeOnCombatEnd, chat)
     if not frame.name then return false end
     local isNPC, isMinion = kind == "npc", kind == "minion"
     local firstName, subtitle
@@ -480,7 +480,6 @@ local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, displayColo
     end
     if not name then return false end
     if firstName then name = name:match("^(%S+)") or name end
-    local mode = isNPC and NPCHealthBarMode() or PlayerHealthBarMode()
     if not keepHealthBar then
         if fadeOnCombatEnd and mode == "combat" and not combatFades[frame] then StartCombatFade(frame) end
         if not (mode == "combat" and combatFades[frame]) and not MakeTransparent(frame, mode == "never") then
@@ -561,6 +560,7 @@ local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, displayColo
     labels.replacesNativeName = keepHealthBar
     labels.isNPC = isNPC
     labels.isMinion = isMinion
+    labels.healthBarMode = mode
     labels.interactionIconReady = nil
     SetChatBadges(plate, labels, chat)
     UpdateNameLabelAppearance(plate, labels)
@@ -799,6 +799,8 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
     if not KnownPlayersSettings then return end
     local knownOnly = KnownPlayersSettings.knownOnlyNameplates
     local playerMode, npcMode = PlayerHealthBarMode(), NPCHealthBarMode()
+    local minionMode = KnownPlayersSettings.minionHealthBarMode or "default"
+    local totemMode = KnownPlayersSettings.totemHealthBarMode or "default"
     local namesOnly, npcShowBar = not HealthBarVisible(playerMode), HealthBarVisible(npcMode)
     local platesByUnit = {}
     for _, plate in ipairs(GetPlateList()) do
@@ -818,19 +820,38 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
     end
 
     if inCombat and knownOnly and playerMode == "always" and npcMode == "always"
+        and (minionMode == "always" or minionMode == "default")
+        and (totemMode == "always" or totemMode == "default")
         and not next(activeNameLabels) and not next(hiddenOuterPlates) then return end
     local showFriendlyMinions = knownOnly and ns.GetFriendlyMinionVisibility()
+    local showFriendlyTotems = knownOnly and ns.GetFriendlyMinionVisibility(true)
     for unit, plate in pairs(platesByUnit) do
         local frame = plate.UnitFrame
         local accessible = not IsProtected(frame) and not IsCombatRestricted(frame)
         local exists = accessible and UnitExists(unit)
         local player = exists and UnitIsPlayer(unit)
         local minion = exists and not player and ns.IsPlayerMinion(unit)
-        local friendlyMinion = minion and showFriendlyMinions and ReadAppearanceValue(UnitIsFriend, "player", unit) == true
+        local summonMode
+        if minion then
+            local totem = ns.IsPlayerTotem(unit)
+            -- When WoW withholds the creature type, don't apply a rule specific to the other type.
+            if totem == nil then
+                summonMode = minionMode == totemMode and minionMode or "always"
+            else
+                summonMode = totem and totemMode or minionMode
+            end
+            if summonMode == "default" then
+                local shown = totem == true and showFriendlyTotems
+                    or totem == false and showFriendlyMinions
+                    or totem == nil and (showFriendlyMinions or showFriendlyTotems)
+                summonMode = shown and ReadAppearanceValue(UnitIsFriend, "player", unit) == true
+                    and playerMode or "always"
+            end
+        end
         local labels = activeNameLabels[plate]
-        local restoreMinionBar = minion and labels and labels.isMinion and labels.frame == frame and not namesOnly
+        local restoreMinionBar = minion and labels and labels.isMinion and labels.frame == frame
         local allowCombat = exists and (player and playerMode ~= "always"
-            or friendlyMinion and playerMode ~= "always" or restoreMinionBar
+            or summonMode and summonMode ~= "always" or restoreMinionBar
             or not player and not minion and npcMode ~= "always")
         local canStyle = not inCombat or allowCombat
         local otherPlayer = player and ns.CompareUnits(unit, "player") == false
@@ -838,7 +859,7 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
         if not knownOnly and otherPlayer and (canStyle or labels) then
             color, chatBadges = PlayerNameplateStyle(unit, true)
         end
-        if not knownOnly and ((player and not chatBadges) or minion) then
+        if not knownOnly and ((player and not chatBadges) or summonMode == "always") then
             if hiddenOuterPlates[plate] then RestoreOuterPlate(plate) end
             RestorePlateAppearance(plate, frame)
             plateUnits[unit] = nil
@@ -869,7 +890,7 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
                 if knownOnly then color, chatBadges = PlayerNameplateStyle(unit) end
                 if knownOnly and namesOnly then
                     RestoreNameColor(frame)
-                    if not ShowNameOnly(plate, frame, unit, false, "player", color, fadeOnCombatEnd, chatBadges) then
+                    if not ShowNameOnly(plate, frame, unit, false, "player", playerMode, color, fadeOnCombatEnd, chatBadges) then
                         -- Fail open if the name cannot be displayed.
                         HideNameLabels(plate, frame)
                         RestoreFrame(frame, allowCombat)
@@ -882,14 +903,14 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
                     else RestoreNameColor(frame) end
                     -- Preserve Blizzard's actual font/scale/placement when
                     -- no replacement name, guild line, or badge is requested.
-                    if not ShowNameOnly(plate, frame, unit, true, "player", color, nil, chatBadges) then
+                    if not ShowNameOnly(plate, frame, unit, true, "player", playerMode, color, nil, chatBadges) then
                         HideNameLabels(plate, frame)
                     end
                 end
             elseif canStyle and minion then
                 RestoreNameColor(frame)
-                if not (friendlyMinion and namesOnly
-                    and ShowNameOnly(plate, frame, unit, false, "minion", nil, fadeOnCombatEnd)) then
+                if not (not HealthBarVisible(summonMode)
+                    and ShowNameOnly(plate, frame, unit, false, "minion", summonMode, nil, fadeOnCombatEnd)) then
                     HideNameLabels(plate, frame)
                     RestoreFrame(frame, allowCombat)
                 end
@@ -897,7 +918,7 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
                 RestoreNameColor(frame)
                 if npcID and (category or override == "show") then
                     local color = category and ns.GetNPCNameplateCategoryColor(category)
-                    if not ShowNameOnly(plate, frame, unit, npcShowBar, "npc", color, fadeOnCombatEnd) then
+                    if not ShowNameOnly(plate, frame, unit, npcShowBar, "npc", npcMode, color, fadeOnCombatEnd) then
                         -- Standard text uses Blizzard's own label. Only name
                         -- color changes; original font and layout remain native.
                         HideNameLabels(plate, frame)
@@ -933,18 +954,14 @@ function ns.SetKnownOnlyNameplates(enabled)
 end
 
 function ns.SetPlayerHealthBarMode(mode)
-    if not KnownPlayersSettings or (mode ~= "always" and mode ~= "combat" and mode ~= "never") then
-        return
-    end
+    if not KnownPlayersSettings or not ns.IsHealthBarMode(mode) then return end
     KnownPlayersSettings.playerHealthBarMode = mode
     KnownPlayersSettings.namesOnlyNameplates = mode == "never"
     ns.RefreshKnownNameplates()
 end
 
 function ns.SetNPCHealthBarMode(mode)
-    if not KnownPlayersSettings or (mode ~= "always" and mode ~= "combat" and mode ~= "never") then
-        return
-    end
+    if not KnownPlayersSettings or not ns.IsHealthBarMode(mode) then return end
     KnownPlayersSettings.npcHealthBarMode = mode
     KnownPlayersSettings.npcNamesOnlyNameplates = mode == "never"
     ns.RefreshKnownNameplates()

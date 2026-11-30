@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.3b15] - 2026-11-30
+
 - Give totems and other minions separate visibility and health-bar controls.
 
 ## [0.5.3b14] - 2026-11-29

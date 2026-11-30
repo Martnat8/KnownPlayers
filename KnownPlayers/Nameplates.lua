@@ -154,8 +154,8 @@ local function ReleaseChatBadge(button)
     button.plate, button.labels = nil, nil
 end
 
-local function HideNameLabels(plate, frame)
-    RestoreNativeNameAlpha(frame)
+local function HideNameLabels(plate, frame, keepNativeNameHidden)
+    if not keepNativeNameHidden then RestoreNativeNameAlpha(frame) end
     local labels = activeNameLabels[plate]
     if not labels or labels.frame ~= frame then return end
     labels.name:Hide()
@@ -658,9 +658,9 @@ local function ReapplyNormalNameColor(frame, unit)
     local binding = plateUnits[unit]
     local plate = binding and binding.plate
     local labels = plate and activeNameLabels[plate]
-    if labels and labels.frame == frame and not IsProtected(plate)
+    if binding and binding.frame == frame and not IsProtected(plate)
         and plate.UnitFrame == frame and ns.SafeString(plate.unitToken) == unit
-        and labels.replacesNativeName then
+        and (binding.hideSummonName or (labels and labels.frame == frame and labels.replacesNativeName)) then
         SuppressNativeName(frame)
     end
     if KnownPlayersSettings.knownOnlyNameplates and player and PlayerHealthBarVisible()
@@ -801,6 +801,8 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
     local playerMode, npcMode = PlayerHealthBarMode(), NPCHealthBarMode()
     local minionMode = KnownPlayersSettings.minionHealthBarMode or "default"
     local totemMode = KnownPlayersSettings.totemHealthBarMode or "default"
+    local showMinionName = KnownPlayersSettings.showMinionName ~= false
+    local showTotemName = KnownPlayersSettings.showTotemName ~= false
     local namesOnly, npcShowBar = not HealthBarVisible(playerMode), HealthBarVisible(npcMode)
     local platesByUnit = {}
     for _, plate in ipairs(GetPlateList()) do
@@ -822,7 +824,8 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
     if inCombat and knownOnly and playerMode == "always" and npcMode == "always"
         and (minionMode == "always" or minionMode == "default")
         and (totemMode == "always" or totemMode == "default")
-        and not next(activeNameLabels) and not next(hiddenOuterPlates) then return end
+        and showMinionName and showTotemName
+        and not next(plateUnits) and not next(activeNameLabels) and not next(hiddenOuterPlates) then return end
     local showFriendlyMinions = knownOnly and ns.GetFriendlyMinionVisibility()
     local showFriendlyTotems = knownOnly and ns.GetFriendlyMinionVisibility(true)
     for unit, plate in pairs(platesByUnit) do
@@ -831,7 +834,7 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
         local exists = accessible and UnitExists(unit)
         local player = exists and UnitIsPlayer(unit)
         local minion = exists and not player and ns.IsPlayerMinion(unit)
-        local summonMode
+        local summonMode, hideSummonName
         if minion then
             local totem = ns.IsPlayerTotem(unit)
             -- When WoW withholds the creature type, don't apply a rule specific to the other type.
@@ -840,6 +843,8 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
             else
                 summonMode = totem and totemMode or minionMode
             end
+            hideSummonName = (totem == true and not showTotemName)
+                or (totem == false and not showMinionName) or (not showTotemName and not showMinionName)
             if summonMode == "default" then
                 local shown = totem == true and showFriendlyTotems
                     or totem == false and showFriendlyMinions
@@ -848,10 +853,13 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
                     and playerMode or "always"
             end
         end
+        local showSummonBar = summonMode and HealthBarVisible(summonMode)
+        local binding = plateUnits[unit]
         local labels = activeNameLabels[plate]
-        local restoreMinionBar = minion and labels and labels.isMinion and labels.frame == frame
+        local restoreSummonAppearance = minion and binding and (binding.hideSummonName or changedFrames[frame]
+            or (labels and labels.isMinion and labels.frame == frame))
         local allowCombat = exists and (player and playerMode ~= "always"
-            or summonMode and summonMode ~= "always" or restoreMinionBar
+            or summonMode and summonMode ~= "always" or hideSummonName or restoreSummonAppearance
             or not player and not minion and npcMode ~= "always")
         local canStyle = not inCombat or allowCombat
         local otherPlayer = player and ns.CompareUnits(unit, "player") == false
@@ -859,12 +867,16 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
         if not knownOnly and otherPlayer and (canStyle or labels) then
             color, chatBadges = PlayerNameplateStyle(unit, true)
         end
-        if not knownOnly and ((player and not chatBadges) or summonMode == "always") then
+        if not knownOnly and ((player and not chatBadges) or (summonMode == "always" and not hideSummonName)) then
             if hiddenOuterPlates[plate] then RestoreOuterPlate(plate) end
             RestorePlateAppearance(plate, frame)
             plateUnits[unit] = nil
         elseif exists and (canStyle or hiddenOuterPlates[plate]) then
-            if not plateUnits[unit] then plateUnits[unit] = {plate = plate, frame = frame} end
+            if not binding then
+                binding = {plate = plate, frame = frame}
+                plateUnits[unit] = binding
+            end
+            binding.hideSummonName = hideSummonName
             local filteredPlayer = otherPlayer and knownOnly and not IsRecognized(unit)
             local filteredMinion = minion and knownOnly and not IsRecognizedMinion(unit)
             local npcID, category, classified, override
@@ -879,8 +891,9 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
             local filteredNPC = npcID and (override == "hide"
                 or (override ~= "show" and classified and not category and IsNonAttackableNPC(unit)))
             local filtered = filteredPlayer or filteredMinion or filteredNPC
+            local hideSummonPlate = hideSummonName and not showSummonBar
             -- A target lookup alone cannot reliably track a hidden plate after deselection.
-            local hideOuter = filtered and plate ~= selectedOnlyPlate
+            local hideOuter = (filtered or hideSummonPlate) and plate ~= selectedOnlyPlate
             if not hideOuter and hiddenOuterPlates[plate] then RestoreOuterPlate(plate) end
 
             if filtered then
@@ -909,7 +922,16 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
                 end
             elseif canStyle and minion then
                 RestoreNameColor(frame)
-                if not (not HealthBarVisible(summonMode)
+                if hideSummonName then
+                    HideNameLabels(plate, frame, true)
+                    SuppressNativeName(frame)
+                    if showSummonBar then
+                        RestoreFrame(frame, allowCombat)
+                    else
+                        if hideOuter and not inCombat then HideOuterPlate(plate, unit, frame) end
+                        MakeTransparent(frame, true)
+                    end
+                elseif not (not showSummonBar
                     and ShowNameOnly(plate, frame, unit, false, "minion", summonMode, nil, fadeOnCombatEnd)) then
                     HideNameLabels(plate, frame)
                     RestoreFrame(frame, allowCombat)

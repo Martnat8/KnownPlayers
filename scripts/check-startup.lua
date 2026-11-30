@@ -218,24 +218,40 @@ for _, label in ipairs(fontStrings) do
     if value == "Chat memory is tied to each chat category’s Remember for setting." then chatMemoryLabel = label end
 end
 assert(chatMemoryLabel and chatMemoryLabel.parent ~= homeContent)
-local summonSettingKeys = {Minions = "minionHealthBarMode", Totems = "totemHealthBarMode"}
+local summonSettingKeys = {
+    Minions = {"minionHealthBarMode", "showMinionName", "Show minion name"},
+    Totems = {"totemHealthBarMode", "showTotemName", "Show totem name"},
+}
 for _, label in ipairs(fontStrings) do
-    local key = summonSettingKeys[label:GetText()]
-    if key then
+    local keys = summonSettingKeys[label:GetText()]
+    if keys then
+        local healthKey, nameKey, nameLabel = unpack(keys)
         local choices = {Default = "default", Always = "always", ["In combat"] = "combat", Never = "never"}
-        local dropdown
+        local dropdown, nameToggle
         for _, frame in ipairs(frames) do
-            if frame.parent == label.parent and frame.menuSetup then dropdown = frame end
+            if frame.parent == label.parent then
+                if frame.menuSetup then dropdown = frame end
+                if frame.Text and frame.Text.text == nameLabel then nameToggle = frame end
+            end
         end
+        assert(nameToggle and nameToggle:GetChecked(), "name checkbox should start checked")
         assert(dropdown and dropdown.selectionText() == "Default")
+        assert(nameToggle.topOffset - dropdown.topOffset == 53, "health bar spacing should match player and NPC panels")
+        nameToggle:SetChecked(false)
+        nameToggle:OnClick()
+        assert(KnownPlayersSettings[nameKey] == false and KnownPlayersSettings[healthKey] == "default")
         dropdown.menuSetup(nil, {CreateRadio = function(_, text, _, select, option)
             assert(choices[text] == option)
             choices[text] = nil
             select(option)
-            assert(KnownPlayersSettings[key] == option and dropdown.selectionText() == text)
+            assert(KnownPlayersSettings[healthKey] == option and dropdown.selectionText() == text)
+            assert(KnownPlayersSettings[nameKey] == false)
         end})
         assert(not next(choices), "missing minion or totem health-bar option")
-        KnownPlayersSettings[key] = "default"
+        nameToggle:SetChecked(true)
+        nameToggle:OnClick()
+        assert(KnownPlayersSettings[nameKey] == true and KnownPlayersSettings[healthKey] == "never")
+        KnownPlayersSettings[healthKey] = "default"
         summonSettingKeys[label:GetText()] = nil
     end
 end

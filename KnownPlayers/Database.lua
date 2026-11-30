@@ -162,6 +162,8 @@ local DEFAULT_SETTINGS = {
     namesOnlyNameplates = false, -- Legacy preference, retained for upgrades.
     nameDisplayMode = "full",
     showGuildInNamesOnly = false,
+    showMinionName = true,
+    showTotemName = true,
     nameplateCategoryColors = {},
     nameplateColorOrder = {},
     trackGroup = { party = true, raid = true },

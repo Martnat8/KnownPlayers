@@ -382,6 +382,7 @@ assert(serialized.sections.settings and not serialized.sections.players and not 
 
 local now = 10
 GetTime = function() return now end
+assert(loadfile("KnownPlayers/NameplateCVars.lua"))("KnownPlayers", ns)
 assert(loadfile("KnownPlayers/Settings.lua"))("KnownPlayers", ns)
 ns.GetCategoryRetention = function() return nil end
 ns.RefreshKnownNameplates = nil

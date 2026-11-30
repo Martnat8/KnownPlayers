@@ -564,6 +564,43 @@ do
     totem.creatureType = inaccessible
     ns.RefreshKnownNameplates()
     assert(totemFrame.alpha == 1 and not totemPlate.labels[1].shown, "unknown type keeps the native bar")
+
+    totem.creatureType = 11
+    KnownPlayersSettings.minionHealthBarMode, KnownPlayersSettings.totemHealthBarMode = "always", "never"
+    KnownPlayersSettings.showMinionName = false
+    ns.RefreshKnownNameplates()
+    assert(friendlyPlate.shown and friendlyFrame.alpha == 1 and friendlyFrame.name.alpha == 0)
+    assert(hostilePlate.shown and hostileFrame.alpha == 1 and hostileFrame.name.alpha == 0)
+    assert(totemFrame.alpha == 0 and totemPlate.labels[1].shown, "minion name changes leave totems alone")
+    friendlyFrame.name.alpha = 1
+    redrawName(friendlyFrame)
+    assert(friendlyFrame.name.alpha == 0 and friendlyFrame.alpha == 1)
+    KnownPlayersSettings.showTotemName = false
+    ns.RefreshKnownNameplates()
+    assert(not totemPlate.shown and not totemPlate.labels[1].shown, "a totem with no name or bar is hidden")
+    KnownPlayersSettings.totemHealthBarMode = "combat"
+    combat = true
+    Event("PLAYER_REGEN_DISABLED")
+    assert(totemPlate.shown and totemFrame.alpha == 1 and totemFrame.name.alpha == 0)
+    KnownPlayersSettings.showMinionName = true
+    ns.RefreshKnownNameplates()
+    assert(friendlyFrame.name.alpha == 1 and hostileFrame.name.alpha == 1)
+    combat = false
+    Event("NAME_PLATE_UNIT_REMOVED", "nameplateFriendlyTotem")
+    assert(totemFrame.name.alpha == 1, "a released totem frame restores the original name alpha")
+    KnownPlayersSettings.showTotemName = true
+    KnownPlayersSettings.totemHealthBarMode = "always"
+    ns.SetKnownOnlyNameplates(true)
+    KnownPlayersSettings.showMinionName = false
+    ns.RefreshKnownNameplates()
+    assert(friendlyFrame.name.alpha == 0)
+    combat = true
+    KnownPlayersSettings.showMinionName = true
+    ns.RefreshKnownNameplates()
+    assert(friendlyFrame.name.alpha == 1, "Always restores the name in combat")
+    combat = false
+    ns.SetKnownOnlyNameplates(false)
+    KnownPlayersSettings.showTotemName, KnownPlayersSettings.showMinionName = nil, nil
     KnownPlayersSettings.minionHealthBarMode, KnownPlayersSettings.totemHealthBarMode = nil, nil
     ns.RefreshKnownNameplates()
     KnownPlayersSettings.nameDisplayMode = nil

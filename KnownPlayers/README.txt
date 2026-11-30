@@ -38,8 +38,8 @@ SETTINGS
   their priority, and manage remembered NPCs and their retention. NPCs are remembered using the portrait's
   right-click menu or /kp npctoggle while targeting a creature. Pin an NPC in
   the manager or portrait menu to keep it from expiring.
-- Appearance: choose player and NPC names and health bars, friendly minion
-  visibility, category colors, nameplate distances, and minimum opacity.
+- Appearance: choose name and health-bar display, category colors, nameplate
+  distances, and minimum opacity.
 
 Use Undo in the lists or /kp undo within 30 seconds of the last individual
 removal. Use Backup & Restore on the KnownPlayers tab for bulk clears.
@@ -130,8 +130,9 @@ refers to your own combat. Health bars fade as you leave combat where the
 addon can update the nameplate. WoW may limit changes to protected frames.
 With Known Only enabled, a player's pets, guardians, and totems follow that
 player's visibility when WoW supplies the owner's identity and a nameplate.
-Appearance has separate friendly visibility toggles and health-bar settings
-for totems and other minions. Each can use Always, In combat, Never, or Default.
+Player Nameplates has separate toggles for showing friendly totems and other
+minions. Appearance controls their nameplate names and health bars separately.
+Each health bar can use Always, In combat, Never, or Default.
 Default follows the player health-bar setting for enabled friendly minions
 and totems while Known Only is active. Other nameplates use WoW's bar by default.
 

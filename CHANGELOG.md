@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Show or hide minion and totem names independently of their health bars in Appearance, with spacing that matches the player and NPC controls. Move friendly nameplate visibility to Player Nameplates.
+
 ## [0.5.3b15] - 2026-11-30
 
 - Give totems and other minions separate visibility and health-bar controls.

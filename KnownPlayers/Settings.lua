@@ -930,7 +930,9 @@ local function BuildPlayerPage(parent)
     local page, body = NewScrollingPage(parent)
     Label(body, "The highest enabled category sets the color. Use Manage to open its player list.", 21, -14)
     Label(body, "Chat memory is tied to each chat category’s Remember for setting.", 21, -33, "GameFontHighlightSmall")
-    AddPriorityTable(body, -56, {
+    AddFriendlyMinionVisibility(body, 20, -52, false)
+    AddFriendlyMinionVisibility(body, 235, -52, true)
+    AddPriorityTable(body, -82, {
         player = true,
         page = page,
         orderKey = "nameplateColorOrder",
@@ -1004,9 +1006,11 @@ end
 local NAME_CHOICES = {{"full", "Full name"}, {"first", "First name"}}
 local HEALTH_CHOICES = {{"always", "Always"}, {"combat", "In combat"}, {"never", "Never"}}
 local SUMMON_HEALTH_CHOICES = {{"default", "Default"}, unpack(HEALTH_CHOICES)}
+local HEALTH_BAR_OFFSET = 53
 
 local function AddAppearanceControls(box, isNPC)
     local padding = 12
+    local nameToggleY = -82
     local width = box:GetWidth() - 2 * padding
     Label(box, isNPC and "NPC nameplates" or "Player nameplates", padding, -12, "GameFontNormal")
     local nameKey = isNPC and "npcNameDisplayMode" or "nameDisplayMode"
@@ -1019,20 +1023,27 @@ local function AddAppearanceControls(box, isNPC)
         end)
     local label = isNPC and "Show NPC title" or "Show guild name"
     local extraKey = isNPC and "showNPCTitle" or "showGuildInNamesOnly"
-    Checkbox(box, padding, -82, label, KnownPlayersSettings[extraKey], function(checked)
+    Checkbox(box, padding, nameToggleY, label, KnownPlayersSettings[extraKey], function(checked)
         KnownPlayersSettings[extraKey] = checked
         ns.RefreshKnownNameplates()
     end, function() return KnownPlayersSettings[extraKey] end)
-    AddChoiceDropdown(box, padding, -135, width, "Health bar", HEALTH_CHOICES,
+    AddChoiceDropdown(box, padding, nameToggleY - HEALTH_BAR_OFFSET, width, "Health bar", HEALTH_CHOICES,
         function() return KnownPlayersSettings[healthKey] end, setHealth)
 end
 
 local function AddSummonAppearanceControls(box, isTotem)
     local padding = 12
+    local nameToggleY = -35
     local healthKey = isTotem and "totemHealthBarMode" or "minionHealthBarMode"
+    local nameKey = isTotem and "showTotemName" or "showMinionName"
     Label(box, isTotem and "Totems" or "Minions", padding, -12, "GameFontNormal")
-    AddFriendlyMinionVisibility(box, padding, -35, isTotem)
-    AddChoiceDropdown(box, padding, -82, box:GetWidth() - 2 * padding, "Health bar", SUMMON_HEALTH_CHOICES,
+    Checkbox(box, padding, nameToggleY, isTotem and "Show totem name" or "Show minion name",
+        KnownPlayersSettings[nameKey] ~= false, function(checked)
+            KnownPlayersSettings[nameKey] = checked
+            ns.RefreshKnownNameplates()
+        end, function() return KnownPlayersSettings[nameKey] ~= false end)
+    AddChoiceDropdown(box, padding, nameToggleY - HEALTH_BAR_OFFSET, box:GetWidth() - 2 * padding,
+        "Health bar", SUMMON_HEALTH_CHOICES,
         function() return KnownPlayersSettings[healthKey] end, function(mode)
             KnownPlayersSettings[healthKey] = mode
             ns.RefreshKnownNameplates()
@@ -1151,7 +1162,7 @@ local function BuildAppearancePage(parent)
         AddAppearanceBoxes(body, body, "TOPLEFT", TABLE_LEFT, appearanceTop, appearanceHeight)
     AddAppearanceControls(playerAppearance, false)
     AddAppearanceControls(npcAppearance, true)
-    local summonGap, summonHeight = 12, 116
+    local summonGap, summonHeight = 12, 122
     local minionAppearance, totemAppearance =
         AddAppearanceBoxes(body, playerAppearance, "BOTTOMLEFT", 0, -summonGap, summonHeight)
     AddSummonAppearanceControls(minionAppearance, false)

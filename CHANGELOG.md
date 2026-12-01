@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.3b17] - 2026-12-01
+
 - Show your current zone, subzone, and available map coordinates in the minimap button tooltip.
 - Add Locations settings for a same-zone guildmate count on the minimap button and guildmate counts by zone on the world map.
 - Draw guild count circles above world map artwork and keep their tooltips open while roster counts update.

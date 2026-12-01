@@ -20,6 +20,11 @@ ns.PlayerCategoryByKey = categories
 ns.AssociatedCategory = {key = "associated", label = "Known Battle.net Alts", tracking = "trackBattleNetAssociations"}
 ns.ChatRetentionChoices = {{30, "30 seconds"}, {60, "1 minute"}, {120, "2 minutes"}, {300, "5 minutes"}}
 
+function ns.IsPublicChatCategory(key)
+    local category = categories[key]
+    return category ~= nil and category.publicChat == true
+end
+
 function ns.GetPlayerCategoryLabel(key)
     if key == "avoid" and KnownPlayersSettings and KnownPlayersSettings.useAlternateAvoidName then
         return "Shitbags"

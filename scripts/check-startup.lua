@@ -25,7 +25,7 @@ local attachedMinimapMask
 local function Noop() end
 local widget = setmetatable({
     ClearAllPoints = Noop, Update = Noop, RegisterForClicks = Noop, Disable = Noop,
-    EnableMouse = Noop,
+    EnableMouse = Noop, EnableKeyboard = Noop, Raise = Noop,
 }, {__index = function(_, name)
     if name:match("^Set") then return Noop end
 end})
@@ -44,6 +44,8 @@ function widget:HookScript(script, handler)
     end
 end
 function widget:SetSize(width, height) self.width, self.height = width, height end
+function widget:SetID(id) self.id = id end
+function widget:GetID() return self.id end
 function widget:SetPoint(point, target, relativePoint, x, y)
     if point == "TOPLEFT" then
         self.leftOffset, self.topOffset = x, y
@@ -52,6 +54,8 @@ function widget:SetPoint(point, target, relativePoint, x, y)
         self.bottomLeftTarget, self.bottomLeftPoint, self.bottomLeftOffset = target, relativePoint, y
     elseif point == "BOTTOMRIGHT" then
         self.bottomRightOffset = y
+    elseif point == "CENTER" then
+        self.centerTarget, self.centerX, self.centerY = target, x, y
     end
 end
 function widget:SetText(text) self.text = text end
@@ -95,24 +99,27 @@ end
 widget.CreateTexture, widget.GetFontString = NewWidget, NewWidget
 widget.CreateMaskTexture = NewWidget
 
-function CreateFrame(_, _, parent, template)
+function CreateFrame(_, name, parent, template)
     local frame = NewWidget()
-    frame.parent = parent
+    frame.name, frame.parent = name, parent
     if template == "InterfaceOptionsCheckButtonTemplate" then
         frame.Text = NewWidget()
         frame.height = 26
     end
     if template == "UIPanelScrollFrameTemplate" then frame.ScrollBar = NewWidget() end
+    if template == "BasicFrameTemplateWithInset" then frame.TitleText = NewWidget() end
     frames[#frames + 1] = frame
     return frame
 end
 
 StaticPopupDialogs, SlashCmdList = {}, {}
 Minimap = NewWidget()
+Minimap:SetSize(140, 140)
+UIParent = NewWidget()
 PanelTemplates_TabResize, PanelTemplates_ResizeTabsToFit = Noop, Noop
 PanelTemplates_SetTab, PanelTemplates_SetNumTabs = Noop, Noop
-local settingsRegistered = false
-function InterfaceOptions_AddCategory() settingsRegistered = true end
+local settingsPanel
+function InterfaceOptions_AddCategory(panel) settingsPanel = panel end
 time = os.time
 function InCombatLockdown() return false end
 function GetNumGroupMembers() return 0 end
@@ -151,7 +158,7 @@ for i = 1, #frames do
     local frame = frames[i]
     if frame.events.ADDON_LOADED then frame:OnEvent("ADDON_LOADED", addon) end
 end
-assert(settingsRegistered and tickerStarted and type(SlashCmdList.KNOWNPLAYERS) == "function",
+assert(settingsPanel and tickerStarted and type(SlashCmdList.KNOWNPLAYERS) == "function",
     "KnownPlayers did not finish ADDON_LOADED startup")
 assert(attachedMinimapMask and attachedMinimapMask.allPointsTarget.width == 20,
     "the minimap icon should fill its circular mask")
@@ -173,7 +180,7 @@ assert(centeredScroller, "Appearance should make room for the scrollbar when con
 
 local playerFilter, npcFilter, clickToggle, badgeClickToggle, minimapToggle, backupsButton, resetButton
 local chatKeys = {["Whisper"] = "whisper", ["General Chat"] = "generalChat", ["Trade Chat"] = "tradeChat", ["Yells"] = "yell"}
-local chatRows, targetRow = {}, nil
+local chatRows, targetRow, avoidRow = {}, nil, nil
 for _, frame in ipairs(frames) do
     if frame.Text and frame.Text.text == "Enable player nameplate filtering" then
         playerFilter = frame
@@ -187,6 +194,8 @@ for _, frame in ipairs(frames) do
         chatRows[chatKeys[frame.Text.text]] = frame.parent
     elseif frame.Text and frame.Text.text == "Target" then
         targetRow = frame.parent
+    elseif frame.Text and frame.Text.text == "Avoid" then
+        avoidRow = frame.parent
     elseif frame.Text and frame.Text.text == "Show minimap button" then
         minimapToggle = frame
     elseif frame:GetText() == "Backup & Restore" then
@@ -219,21 +228,26 @@ for _, label in ipairs(fontStrings) do
 end
 assert(chatMemoryLabel and chatMemoryLabel.parent ~= homeContent)
 local summonSettingKeys = {
-    Minions = {"minionHealthBarMode", "showMinionName", "Show minion name"},
-    Totems = {"totemHealthBarMode", "showTotemName", "Show totem name"},
+    Minions = {"minionHealthBarMode", "showMinionName", "Show minion name", "Show friendly minions"},
+    Totems = {"totemHealthBarMode", "showTotemName", "Show totem name", "Show friendly totems"},
 }
 for _, label in ipairs(fontStrings) do
     local keys = summonSettingKeys[label:GetText()]
     if keys then
-        local healthKey, nameKey, nameLabel = unpack(keys)
+        local healthKey, nameKey, nameLabel, visibilityLabel = unpack(keys)
         local choices = {Default = "default", Always = "always", ["In combat"] = "combat", Never = "never"}
-        local dropdown, nameToggle
+        local dropdown, nameToggle, visibilityToggle
         for _, frame in ipairs(frames) do
+            if frame.Text and frame.Text.text == visibilityLabel then
+                assert(frame.parent == label.parent and not visibilityToggle)
+                visibilityToggle = frame
+            end
             if frame.parent == label.parent then
                 if frame.menuSetup then dropdown = frame end
                 if frame.Text and frame.Text.text == nameLabel then nameToggle = frame end
             end
         end
+        assert(visibilityToggle and nameToggle and visibilityToggle.topOffset > nameToggle.topOffset)
         assert(nameToggle and nameToggle:GetChecked(), "name checkbox should start checked")
         assert(dropdown and dropdown.selectionText() == "Default")
         assert(nameToggle.topOffset - dropdown.topOffset == 53, "health bar spacing should match player and NPC panels")
@@ -289,6 +303,14 @@ assert(targetOptions["Forever"] and targetOptions["Custom..."] and targetOptions
 
 local order = KnownPlayersSettings.nameplateColorOrder
 assert(table.concat(order, ",", 1, 3) == "yell,tradeChat,generalChat")
+assert(chatRows.generalChat.topOffset - avoidRow.topOffset > chatRows.generalChat:GetHeight(),
+    "A divider should leave space between public chat and other trackers")
+local manageRows = {}
+for _, frame in ipairs(frames) do
+    if frame:GetText() == "Manage" then manageRows[frame.parent] = true end
+end
+assert(manageRows[chatRows.whisper] and manageRows[targetRow] and manageRows[avoidRow])
+assert(not (manageRows[chatRows.yell] or manageRows[chatRows.tradeChat] or manageRows[chatRows.generalChat]))
 local priorityBody, dragHandle = chatRows.yell.parent, nil
 local priorityScroller = priorityBody.parent
 local cursorX, cursorY = 160, 0
@@ -319,14 +341,21 @@ priorityBody:OnUpdate(0.1)
 assert(scroll > 0 and order[1] == "yell", "Scrolling while dragging must leave the saved order intact")
 SetCursorAtRow(targetRow)
 dragHandle:OnDragStop()
-assert(order[#order] == "yell" and order[1] == "tradeChat", "A drop should move the row to its new priority")
+assert(order[1] == "yell", "A drop across the divider should leave the order intact")
+SetCursorAtRow(chatRows.yell)
+dragHandle:OnDragStart()
+SetCursorAtRow(chatRows.generalChat)
+dragHandle:OnDragStop()
+assert(table.concat(order, ",", 1, 3) == "tradeChat,generalChat,yell", "A drop should reorder public chat rows")
+KnownPlayersSettings.nameplateColorOrder = {"target", "tradeChat", "manual", "generalChat", "yell"}
 ns.InitializeNameplateColors()
-assert(KnownPlayersSettings.nameplateColorOrder[#order] == "yell", "A later initialization must preserve manual ordering")
+assert(table.concat(KnownPlayersSettings.nameplateColorOrder, ",", 1, 5) == "tradeChat,generalChat,yell,target,manual",
+    "Initialization should group older mixed priorities and preserve ordering within each group")
 SetCursorAtRow(chatRows.yell)
 dragHandle:OnDragStart()
 cursorX = 0
 dragHandle:OnDragStop()
-assert(KnownPlayersSettings.nameplateColorOrder[#order] == "yell", "Dropping outside the table should cancel")
+assert(KnownPlayersSettings.nameplateColorOrder[3] == "yell", "Dropping outside the table should cancel")
 assert(versionLabel and repositoryLabel and repositoryLabel.bottomLeftTarget == homePage
     and repositoryLabel.bottomLeftPoint == "BOTTOMLEFT" and versionLabel.bottomLeftTarget == repositoryLabel
     and versionLabel.bottomLeftPoint == "TOPLEFT")
@@ -393,3 +422,82 @@ assert(npcDistance == "48" and distanceWrites == 1, "moving the NPC distance sli
 npcDistanceSlider:SetValue(58)
 assert(npcDistanceSlider.value == 55 and npcDistance == "55" and distanceWrites == 2,
     "show the value the client actually accepted without issuing another write")
+
+local zone, subzone, uiMapID, mapX, mapY = "Test Zone", "Test Subzone", 123, 0, 0.5
+local positionReads = 0
+function GetRealZoneText() return zone end
+function GetSubZoneText() return subzone end
+C_Map = {
+    GetBestMapForUnit = function(unit)
+        assert(unit == "player")
+        return uiMapID
+    end,
+    GetPlayerMapPosition = function(mapID, unit)
+        assert(mapID == uiMapID and unit == "player")
+        positionReads = positionReads + 1
+        return {GetXY = function() return mapX, mapY end}
+    end,
+}
+
+local function OpenLocations(window)
+    for _, tab in ipairs(window.Tabs) do
+        if tab:GetText() == "Locations" then
+            tab:OnClick()
+            for _, frame in ipairs(frames) do
+                if frame.Text and frame.Text:GetText() == "Show guildmates in your zone on the minimap button" then
+                    local page = frame.parent.parent.parent
+                    if page.parent == window then
+                        assert(page:IsShown())
+                        return frame
+                    end
+                end
+            end
+        end
+    end
+    error("No accessible Locations tab")
+end
+
+local minimapGuildToggle = OpenLocations(settingsPanel)
+assert(not minimapGuildToggle:GetChecked())
+minimapGuildToggle:SetChecked(true)
+minimapGuildToggle:OnClick()
+assert(KnownPlayersSettings.showGuildLocationMinimap == true)
+local location = ns.GetLocalLocation()
+assert(location.uiMapID == uiMapID and location.x == 0 and location.y == mapY)
+
+local launcher
+for _, frame in ipairs(frames) do
+    if frame.name == "KnownPlayersMinimapButton" then launcher = frame end
+end
+assert(launcher and launcher.parent == Minimap and launcher.centerTarget == Minimap
+    and launcher.centerX == -0.43 * Minimap:GetWidth() and launcher.centerY == -0.27 * Minimap:GetHeight())
+local tooltipLines = {}
+GameTooltip = {SetOwner = Noop, SetText = Noop, Show = Noop, AddLine = function(_, line)
+    tooltipLines[#tooltipLines + 1] = line
+end}
+zone, subzone, mapX = "Next Zone", "Next Subzone", 0.25
+local reads = positionReads
+launcher:OnEnter()
+assert(tooltipLines[1] == "Next Zone · Next Subzone"
+    and tooltipLines[2] == "Map coordinates 25.0%, 50.0%"
+    and tooltipLines[3] == "Guild locations unavailable"
+    and tooltipLines[4] == "Click to open the KnownPlayers window." and positionReads == reads + 1)
+local restricted = {}
+canaccessvalue = function(value) return value ~= restricted end
+subzone, mapY = "", restricted
+tooltipLines = {}
+launcher:OnEnter()
+assert(tooltipLines[1] == "Next Zone" and tooltipLines[2] == "Guild locations unavailable")
+canaccessvalue = nil
+GameTooltip = nil
+launcher:OnClick()
+local settingsWindow
+for _, frame in ipairs(frames) do
+    if frame.name == "KnownPlayersSettingsWindow" then
+        settingsWindow = frame
+        break
+    end
+end
+assert(settingsWindow and settingsWindow:IsShown(), "The minimap launcher did not open the KnownPlayers window")
+local windowToggle = OpenLocations(settingsWindow)
+assert(windowToggle:GetChecked())

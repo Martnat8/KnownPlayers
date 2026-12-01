@@ -433,10 +433,19 @@ assert(ns.ApplyBackup(renamedListBackup, {settings = true}, "merge", false))
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags")
 local olderSettings = {version = 1, created = NOW, sections = {settings = {showMinimapButton = false}}}
 KnownPlayersSettings.chatBadgesClickable = false
+KnownPlayersSettings.showGuildLocationMinimap = true
+KnownPlayersSettings.showGuildLocationWorldMap = true
 KnownPlayersSettings.minionHealthBarMode, KnownPlayersSettings.totemHealthBarMode = "never", "always"
 KnownPlayersSettings.showMinionName = false
 assert(ns.ApplyBackup(olderSettings, {settings = true}, "merge", false))
 assert(KnownPlayersSettings.chatBadgesClickable == false)
+assert(KnownPlayersSettings.showGuildLocationMinimap and KnownPlayersSettings.showGuildLocationWorldMap)
+local locationsBackup = assert(ns.ReadBackup(assert(ns.ExportBackup({settings = true}))))
+assert(locationsBackup.sections.settings.showGuildLocationMinimap == true)
+assert(locationsBackup.sections.settings.showGuildLocationWorldMap == true)
+locationsBackup.sections.settings.showGuildLocationMinimap = false
+assert(ns.ApplyBackup(locationsBackup, {settings = true}, "replace", false))
+assert(KnownPlayersSettings.showGuildLocationMinimap == false and KnownPlayersSettings.showGuildLocationWorldMap)
 assert(KnownPlayersSettings.minionHealthBarMode == "never" and KnownPlayersSettings.totemHealthBarMode == "always")
 assert(KnownPlayersSettings.showMinionName == false and KnownPlayersSettings.showTotemName == true)
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags" and ns.PlayerHasCategory(ns.GetPlayer(avoidedKey), "avoid"))

@@ -1,5 +1,5 @@
 -- Exercise list opening and Escape through the same frame scripts WoW calls.
-local named, edits, labels, buttons = {}, {}, {}, {}
+local named, edits, labels, buttons, frames = {}, {}, {}, {}, {}
 local dropdowns = {}
 local function Noop() end
 local frameMethods = setmetatable({}, {__index = function(_, key)
@@ -10,6 +10,7 @@ local frameMethods = setmetatable({}, {__index = function(_, key)
 end})
 
 function frameMethods:SetScript(script, callback) self.scripts[script] = callback end
+function frameMethods:RegisterEvent(event) self.events[event] = true end
 function frameMethods:HookScript(script, callback)
     local previous = self.scripts[script]
     self.scripts[script] = function(frame, ...)
@@ -68,7 +69,8 @@ end
 function frameMethods:CreateTexture() return CreateFrame("Texture") end
 
 function CreateFrame(kind, name, parent, template)
-    local frame = setmetatable({shown = true, scripts = {}, parent = parent}, {__index = frameMethods})
+    local frame = setmetatable({shown = true, scripts = {}, events = {}, parent = parent}, {__index = frameMethods})
+    frames[#frames + 1] = frame
     if name then named[name] = frame end
     if kind == "EditBox" then edits[#edits + 1] = frame end
     if kind == "DropdownButton" then dropdowns[#dropdowns + 1] = frame end
@@ -98,7 +100,7 @@ local ns = {
         return {{key = "Sample-Player-CAMWOW1", name = "Sample Player", realm = "CAMWOW1", appearance = appearance}}
     end,
 }
-for _, module in ipairs({"Safety", "Categories", "Windows", "PlayerList"}) do
+for _, module in ipairs({"Safety", "Categories", "Windows", "Presence", "PlayerList"}) do
     assert(loadfile("KnownPlayers/" .. module .. ".lua"))("KnownPlayers", ns)
 end
 
@@ -252,6 +254,187 @@ KnownPlayersDB.players[firstKey] = historyRecord
 Click("Save")
 assert(not editor:IsShown() and historyRecord.note == "Synthetic draft")
 KnownPlayersDB.players = {}
+
+-- Contact actions use the selected character and cancel if a row is reused.
+assert(loadfile("KnownPlayers/Identity.lua"))("KnownPlayers", ns)
+local contactMenu, whispered, invited
+MenuUtil = {CreateContextMenu = function(_, build)
+    contactMenu = {}
+    build(nil, {
+        CreateTitle = Noop,
+        CreateButton = function(_, label, action)
+            local button = {action = action, enabled = true, SetEnabled = frameMethods.SetEnabled}
+            contactMenu[label] = button
+            return button
+        end,
+    })
+end}
+ChatFrameUtil = {SendTell = function(name) whispered = name end}
+C_PartyInfo = {InviteUnit = function(name) invited = name end}
+local function ContactMenu(row)
+    row.scripts.OnMouseUp(row, "RightButton")
+    return contactMenu
+end
+local directKey, aliasKey = "Fixture-Contact-CAMWOW1", "guid:Player-1-00000001"
+KnownPlayersDB.players = {
+    [directKey] = {displayName = "Fixture Contact", realm = "CAMWOW1", categories = {party = true}},
+    [aliasKey] = {displayName = "Fixture Other", surname = "Other", categories = {party = true}},
+}
+ns.OpenPlayerList("players", settingsPage)
+playerSearch:SetText("Fixture Contact")
+local contactRow = Button("History").parent
+contactRow.scripts.OnMouseUp(contactRow, "LeftButton")
+assert(not contactMenu)
+local contact = ContactMenu(contactRow)
+assert(contact.Whisper.enabled and contact["Invite to Party"].enabled and not whispered and not invited)
+contact.Whisper.action()
+assert(whispered == directKey and not invited)
+playerSearch:SetText("Fixture Other")
+contact["Invite to Party"].action()
+assert(not invited, "An open menu must not act on a reused row")
+ContactMenu(contactRow)["Invite to Party"].action()
+assert(invited == "Fixture-Other", "GUID-based records should use their character name for contact")
+ns.OpenPlayerList("party", settingsPage)
+edits[1]:SetText("Fixture Contact")
+ContactMenu(Button("History").parent)["Invite to Party"].action()
+assert(invited == directKey)
+KnownPlayersDB.players["Fixture-Other"] = {
+    displayName = "Fixture Other", surname = "Other", categories = {party = true},
+}
+ns.InvalidateIdentityIndex()
+edits[1]:SetText("Fixture Other")
+contact = ContactMenu(Button("History").parent)
+assert(contact.Whisper.enabled and contact["Invite to Party"].enabled)
+contact.Whisper.action()
+contact["Invite to Party"].action()
+assert(whispered == "Fixture-Other" and invited == "Fixture-Other",
+    "Try the displayed character name even when multiple saved records share it")
+
+ns.ScanBattleNetFriends = Noop
+ns.GetAssociatedCharacters = function()
+    return {{key = "Fixture-Alt-CAMWOW1", name = "Fixture Alt", realm = "CAMWOW1",
+        linkedPlayerKey = directKey, appearance = {}}}
+end
+ns.OpenPlayerList("associated", settingsPage)
+ContactMenu(Button("Linked History").parent).Whisper.action()
+assert(whispered == "Fixture-Alt-CAMWOW1", "Contact should use the displayed alt")
+named.KnownPlayersAssociatedListWindow:Hide()
+allPlayers:Hide()
+list:Hide()
+KnownPlayersDB.players = {}
+ns.InvalidateIdentityIndex()
+MenuUtil, ChatFrameUtil, C_PartyInfo = nil, nil, nil
+
+-- Presence updates leave row order and saved encounter history alone.
+local presenceEvents
+for _, frame in ipairs(frames) do
+    if frame.events.FRIENDLIST_UPDATE and frame.events.UNIT_CONNECTION then presenceEvents = frame; break end
+end
+assert(presenceEvents)
+local targetGUID = "Player-1-00000003"
+local targetKey = "Fixture-Presence"
+local encounter = time() - 180
+local tracked = {displayName = "Fixture Presence", surname = "Presence", guid = targetGUID,
+    categories = {party = true}, categoryLastSeen = {party = encounter}, lastSeen = time()}
+KnownPlayersDB.players[targetKey] = tracked
+ns.InvalidateIdentityIndex()
+local friends = {{name = "Fixture Presence", guid = targetGUID, connected = true}}
+C_FriendList = {
+    GetNumFriends = function() return #friends end,
+    GetFriendInfoByIndex = function(index) return friends[index] end,
+}
+ns.OpenPlayerList("players", settingsPage)
+playerSearch:SetText("Fixture Presence")
+local dot = Button("History").parent.presenceDot
+assert(dot.online == true and dot.texture.texturePath == "Interface\\COMMON\\Indicator-Green")
+friends[1].connected = false
+presenceEvents.scripts.OnEvent(presenceEvents, "FRIENDLIST_UPDATE")
+assert(dot.online == false and dot.texture.texturePath == "Interface\\COMMON\\Indicator-Red")
+friends[1].guid = "Player-1-00000004"
+presenceEvents.scripts.OnEvent(presenceEvents, "FRIENDLIST_UPDATE")
+assert(dot.online == nil and dot.texture.texturePath == "Interface\\COMMON\\Indicator-Gray")
+GameTooltip = {
+    SetOwner = function(self, owner) self.owner = owner end,
+    IsOwned = function(self, owner) return self.owner == owner end,
+    SetText = function(self, text) self.text = text end,
+    Show = Noop,
+    Hide = function(self) self.owner = nil end,
+}
+dot.scripts.OnEnter(dot)
+assert(GameTooltip.text == "Online status unknown\nLast seen 3m ago\n" .. date("%x %X", encounter)
+    and tracked.categoryLastSeen.party == encounter)
+
+UnitFullName = function() return "Fixture", "Presence" end
+UnitGUID = function() return targetGUID end
+local groupOnline = true
+UnitIsConnected = function() return groupOnline end
+UnitIsPlayer = function(unit) return unit == "target" end
+presenceEvents.scripts.OnEvent(presenceEvents, "PLAYER_TARGET_CHANGED")
+assert(dot.online == true and GameTooltip.text == "Online")
+UnitIsPlayer = nil
+presenceEvents.scripts.OnEvent(presenceEvents, "PLAYER_TARGET_CHANGED")
+assert(dot.online == nil, "Clearing the target removes its connection evidence")
+GetNumGroupMembers = function() return 2 end
+presenceEvents.scripts.OnEvent(presenceEvents, "GROUP_ROSTER_UPDATE")
+assert(dot.online == true and GameTooltip.text == "Online")
+groupOnline = false
+presenceEvents.scripts.OnEvent(presenceEvents, "UNIT_CONNECTION", "party1")
+assert(dot.online == false and GameTooltip.text == "Offline")
+UnitFullName, UnitGUID, GetNumGroupMembers, UnitIsConnected = nil, nil, nil, nil
+
+IsInGuild = function() return true end
+Enum = {ClubMemberPresence = {Online = 1, Away = 2, Busy = 3, Offline = 4, OnlineMobile = 5}}
+local guildMember = {guid = targetGUID, name = "Fixture Presence", presence = 4}
+C_Club = {
+    GetGuildClubId = function() return 17 end,
+    GetClubMembers = function() return {21} end,
+    GetMemberInfo = function() return guildMember end,
+}
+presenceEvents.scripts.OnEvent(presenceEvents, "GUILD_ROSTER_UPDATE")
+assert(dot.online == false)
+guildMember.presence = 2
+presenceEvents.scripts.OnEvent(presenceEvents, "CLUB_MEMBER_PRESENCE_UPDATED")
+assert(dot.online == true)
+guildMember.presence = 5
+presenceEvents.scripts.OnEvent(presenceEvents, "CLUB_MEMBER_PRESENCE_UPDATED")
+assert(dot.online == nil)
+
+local selfGUID = "Player-1-00000006"
+local roster = {
+    {[1] = "Fixture Self", [9] = true, [14] = false, [17] = selfGUID},
+    {[1] = "Fixture Presence", [9] = false, [14] = false, [17] = targetGUID},
+}
+UnitGUID = function(unit) if unit == "player" then return selfGUID end end
+GetNumGuildMembers = function() return #roster end
+GetGuildRosterInfo = function(index) return unpack(roster[index], 1, 17) end
+presenceEvents.scripts.OnEvent(presenceEvents, "GUILD_ROSTER_UPDATE")
+assert(dot.online == false)
+roster[2][9] = true
+presenceEvents.scripts.OnEvent(presenceEvents, "GUILD_ROSTER_UPDATE")
+assert(dot.online == true)
+UnitGUID, GetNumGuildMembers, GetGuildRosterInfo = nil, nil, nil
+IsInGuild, Enum, C_Club, C_FriendList = nil, nil, nil, nil
+
+WOW_PROJECT_ID = 99
+BNConnected = function() return true end
+BNGetNumFriends = function() return 1 end
+local gameAccount = {clientProgram = "WoW", wowProjectID = 99, isInCurrentRegion = true,
+    isOnline = true, playerGuid = targetGUID, characterName = "Fixture Presence"}
+C_BattleNet = {GetFriendAccountInfo = function() return {gameAccountInfo = gameAccount} end}
+presenceEvents.scripts.OnEvent(presenceEvents, "BN_FRIEND_ACCOUNT_ONLINE")
+assert(dot.online == true)
+gameAccount.characterName, gameAccount.playerGuid = "Fixture Another", "Player-1-00000005"
+presenceEvents.scripts.OnEvent(presenceEvents, "BN_FRIEND_INFO_CHANGED")
+assert(dot.online == nil, "A friend switching characters should leave the saved character's status unknown")
+gameAccount.characterName, gameAccount.playerGuid, gameAccount.isInCurrentRegion = "Fixture Presence", targetGUID, false
+presenceEvents.scripts.OnEvent(presenceEvents, "BN_FRIEND_INFO_CHANGED")
+assert(dot.online == nil)
+WOW_PROJECT_ID, BNConnected, BNGetNumFriends, C_BattleNet = nil, nil, nil, nil
+dot.scripts.OnLeave(dot)
+GameTooltip = nil
+allPlayers:Hide()
+KnownPlayersDB.players = {}
+ns.InvalidateIdentityIndex()
 
 local manual = assert(ns.CreateRestorePoint("manual", "Manual backup", {npcs = true}))
 local automatic = assert(ns.CreateRestorePoint("automatic", "Automatic backup", {npcs = true}))

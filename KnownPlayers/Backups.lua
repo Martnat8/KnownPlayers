@@ -114,6 +114,7 @@ local function Settings(value)
     local fields = {
         categoryRetention = function(durations) return Map(durations, Name, Duration, 64) end,
         trackGroup = Flags, showMinimapButton = Boolean,
+        showGuildLocationMinimap = Boolean, showGuildLocationWorldMap = Boolean,
         knownOnlyNameplates = Boolean, filterNPCNameplates = Boolean,
         nameplatesClickable = Boolean, chatBadgesClickable = Boolean,
         nameDisplayMode = NameMode, npcNameDisplayMode = NameMode,
@@ -466,7 +467,8 @@ function ns.ApplyBackup(snapshot, selection, mode, localBackup)
         if plan.settings.chatBadgesClickable == nil then
             plan.settings.chatBadgesClickable = KnownPlayersSettings.chatBadgesClickable
         end
-        for _, key in ipairs({"minionHealthBarMode", "totemHealthBarMode", "showMinionName", "showTotemName"}) do
+        for _, key in ipairs({"minionHealthBarMode", "totemHealthBarMode", "showMinionName", "showTotemName",
+            "showGuildLocationMinimap", "showGuildLocationWorldMap"}) do
             if plan.settings[key] == nil then plan.settings[key] = KnownPlayersSettings[key] end
         end
     end

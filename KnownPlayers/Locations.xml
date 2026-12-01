@@ -1,0 +1,10 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Frame name="KnownPlayersGuildZonePinTemplate" mixin="KnownPlayersGuildZonePinMixin" virtual="true">
+        <Scripts>
+            <OnLoad>
+                self:SetMouseMotionEnabled(true);
+                self:SetMouseClickEnabled(false);
+            </OnLoad>
+        </Scripts>
+    </Frame>
+</Ui>

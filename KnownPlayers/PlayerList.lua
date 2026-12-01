@@ -27,8 +27,29 @@ local function FormatKnownDuration(firstSeen)
     return string.format("%dm", minutes)
 end
 
+local function LatestInteraction(record, encountersOnly)
+    local latest
+    for _, category in ipairs(CATEGORIES) do
+        local stamp = (not encountersOnly or category.key ~= "guild") and ns.PlayerHasCategory(record, category.key)
+            and ns.PlayerCategoryTime(record, category.key, "lastSeen")
+        if type(stamp) == "number" and (not latest or stamp > latest) then latest = stamp end
+    end
+    -- A roster refresh can update lastSeen for guildmates who are offline.
+    local hasGuildHistory = type(record.guildMemberships) == "table" and next(record.guildMemberships) ~= nil
+    if not latest and (not encountersOnly or (not hasGuildHistory and not ns.PlayerHasCategory(record, "guild"))) then
+        latest = record.lastSeen
+    end
+    return latest
+end
+
+local function InteractionAge(stamp)
+    if type(stamp) ~= "number" then return "Unknown" end
+    return FormatKnownDuration(stamp) .. " ago"
+end
+
 local windows = {}
 local RefreshAllWindows
+local playerPresence
 
 local classTokens
 local function GetRowClass(appearance)
@@ -131,6 +152,96 @@ end
 local function UpdateHistoryTooltip(button, text)
     button.tooltip = text
     if GameTooltip and GameTooltip:IsOwned(button) then ShowIconTooltip(button) end
+end
+
+local function ShowPresenceTooltip(dot)
+    local entry = dot:GetParent().contactEntry
+    if not entry then return end
+    if dot.online == nil then
+        local record = entry.appearance
+        local lastSeen
+        if entry.linkedPlayerKey then lastSeen = record.lastObserved or record.firstObserved
+        else lastSeen = LatestInteraction(record, true) end
+        dot.tooltip = "Online status unknown\n"
+            .. (type(lastSeen) == "number" and "Last seen " .. InteractionAge(lastSeen) or "Last seen unknown")
+        if type(lastSeen) == "number" then
+            local ok, timestamp = pcall(date, "%x %X", lastSeen)
+            if ok and timestamp then dot.tooltip = dot.tooltip .. "\n" .. timestamp end
+        end
+    else
+        dot.tooltip = dot.online and "Online" or "Offline"
+    end
+    ShowIconTooltip(dot)
+end
+
+local function AddPresenceDot(row, x)
+    local dot = CreateFrame("Frame", nil, row)
+    dot:SetSize(14, 16)
+    dot:SetPoint("CENTER", row, "LEFT", x, 0)
+    dot:EnableMouse(true)
+    dot.texture = dot:CreateTexture(nil, "ARTWORK")
+    dot.texture:SetAllPoints()
+    dot:SetScript("OnEnter", ShowPresenceTooltip)
+    dot:SetScript("OnLeave", HideIconTooltip)
+    dot:SetScript("OnHide", HideIconTooltip)
+    row.presenceDot = dot
+end
+
+local function UpdatePresenceDot(row)
+    local dot = row.presenceDot
+    dot.online = playerPresence(row.contactEntry)
+    local color = dot.online == nil and "Gray" or (dot.online and "Green" or "Red")
+    dot.texture:SetTexture("Interface\\COMMON\\Indicator-" .. color)
+    if GameTooltip and GameTooltip:IsOwned(dot) then ShowPresenceTooltip(dot) end
+end
+
+local function TrackPresenceRows(frame, rows)
+    frame.RefreshPresence = function()
+        for _, row in ipairs(rows) do
+            if row:IsShown() then UpdatePresenceDot(row) end
+        end
+    end
+end
+
+local function PlayerContactName(entry)
+    local record = entry.appearance
+    local realm = ns.SafeString(entry.realm)
+    local name = ns.SafeString(record.displayName) or ns.SafeString(entry.name)
+    local recipient = record.surname and ns.NormalizeForeverPlayerName(name, record.surname)
+    if not recipient and not entry.key:match("^guid:") then
+        recipient = ns.NormalizePlayerKey(entry.key, realm) or ns.NormalizeForeverPlayerName(entry.key)
+    end
+    if not recipient and name and realm and not name:match("^guid:") then
+        recipient = ns.NormalizePlayerKey(name, realm) or ns.NormalizePlayerKey(name .. "-" .. realm, realm)
+    end
+    return recipient or ns.NormalizeForeverPlayerName(name)
+        or (name and name ~= UNKNOWNOBJECT and name:match("^%s*([^%s:|%c]+)%s*$"))
+end
+
+local function AddPlayerContactMenu(row)
+    row:EnableMouse(true)
+    row:SetScript("OnMouseUp", function(self, button)
+        local entry = self.contactEntry
+        if button ~= "RightButton" or not entry or not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+        local function Contact(action)
+            local current = self.contactEntry
+            if not self:IsVisible() or not current or current.key ~= entry.key or current.appearance ~= entry.appearance
+                or (not current.linkedPlayerKey and ns.GetPlayer(current.key) ~= current.appearance) then return end
+            local recipient = PlayerContactName(current)
+            if not recipient then
+                print("|cff33ff99KnownPlayers:|r This record has no character name to contact.")
+            elseif type(action) == "function" then
+                action(recipient)
+            else
+                print("|cff33ff99KnownPlayers:|r This contact action is unavailable.")
+            end
+        end
+        MenuUtil.CreateContextMenu(self, function(_, menu)
+            menu:CreateTitle(entry.name)
+            menu:CreateButton("Whisper", function() Contact(ChatFrameUtil and ChatFrameUtil.SendTell or ChatFrame_SendTell) end)
+            menu:CreateButton("Invite to Party", function() Contact(C_PartyInfo and C_PartyInfo.InviteUnit or InviteUnit) end)
+        end)
+    end)
 end
 
 local function AddAppearanceIcons(row, x)
@@ -377,7 +488,7 @@ local function CreateCategoryWindow(category, index)
     searchHint:SetText("Search names or realms")
 
     local Refresh
-    local Sort = AddSortHeaders(frame, -137, 411, function() Refresh() end, nil, 97)
+    local Sort = AddSortHeaders(frame, -137, 411, function() Refresh() end, nil, 109)
     local ReadClassFilter = AddClassFilter(frame, 343, -83, function() Refresh() end)
     local appearanceHeader = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     appearanceHeader:SetPoint("CENTER", frame, "TOPLEFT", 341, -147)
@@ -409,8 +520,8 @@ local function CreateCategoryWindow(category, index)
         item:SetPoint("RIGHT", content, "RIGHT", 0, 0)
 
         local name = item:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        name:SetPoint("LEFT", item, "LEFT", 76, 0)
-        name:SetWidth(179)
+        name:SetPoint("LEFT", item, "LEFT", 88, 0)
+        name:SetWidth(167)
         name:SetJustifyH("LEFT")
         name:SetMaxLines(1)
         AddAppearanceIcons(item, 264)
@@ -430,6 +541,8 @@ local function CreateCategoryWindow(category, index)
         item.knownSinceText = knownSince
         item.historyButton = history
         AddPlayerRowActions(item)
+        AddPresenceDot(item, 78)
+        AddPlayerContactMenu(item)
         rows[index] = item
         return item
     end
@@ -462,6 +575,8 @@ local function CreateCategoryWindow(category, index)
 
         for i, entry in ipairs(filtered) do
             local item = GetRow(i)
+            item.contactEntry = entry
+            UpdatePresenceDot(item)
             item.nameText:SetText(entry.name)
             ShowAppearanceIcons(item, entry)
             item.knownSinceText:SetText(FormatKnownDuration(entry.firstSeen))
@@ -486,22 +601,8 @@ local function CreateCategoryWindow(category, index)
     search:SetScript("OnTextChanged", Refresh)
     frame:SetScript("OnShow", Refresh)
     frame.Refresh = Refresh
+    TrackPresenceRows(frame, rows)
     return frame
-end
-
-local function LatestInteraction(record)
-    local latest
-    for _, category in ipairs(CATEGORIES) do
-        local stamp = ns.PlayerHasCategory(record, category.key)
-            and ns.PlayerCategoryTime(record, category.key, "lastSeen")
-        if type(stamp) == "number" and (not latest or stamp > latest) then latest = stamp end
-    end
-    return latest or record.lastSeen
-end
-
-local function InteractionAge(stamp)
-    if type(stamp) ~= "number" then return "Unknown" end
-    return FormatKnownDuration(stamp) .. " ago"
 end
 
 local function CreatePlayerHistoryWindow()
@@ -721,7 +822,7 @@ local function CreatePlayersWindow()
     sortHint:SetPoint("LEFT", frame, "TOPLEFT", 26, sortY + 21)
     sortHint:SetText("Favorites appear first in every sort")
 
-    local Sort = AddSortHeaders(frame, sortY, 607, function() Refresh() end, recent, 107)
+    local Sort = AddSortHeaders(frame, sortY, 607, function() Refresh() end, recent, 119)
     local appearanceHeader = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     appearanceHeader:SetPoint("CENTER", frame, "TOPLEFT", 313, sortY - 10)
     appearanceHeader:SetText("Class / race")
@@ -766,8 +867,8 @@ local function CreatePlayersWindow()
         item:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
         item:SetPoint("RIGHT", 0, 0)
         item.name = item:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        item.name:SetPoint("LEFT", 86, 0)
-        item.name:SetWidth(145)
+        item.name:SetPoint("LEFT", 98, 0)
+        item.name:SetWidth(133)
         item.name:SetJustifyH("LEFT")
         item.name:SetMaxLines(1)
         AddAppearanceIcons(item, 236)
@@ -790,6 +891,8 @@ local function CreatePlayersWindow()
         item.details:SetText("History")
         AddHistoryTooltip(item.details)
         AddPlayerRowActions(item, "Forget this player from every list", 6)
+        AddPresenceDot(item, 88)
+        AddPlayerContactMenu(item)
         rows[index] = item
         return item
     end
@@ -859,6 +962,8 @@ local function CreatePlayersWindow()
         end
         for index, entry in ipairs(filtered) do
             local item = GetRow(index)
+            item.contactEntry = entry
+            UpdatePresenceDot(item)
             item.name:SetText(entry.name)
             ShowAppearanceIcons(item, entry)
             item.reasons:SetText(entry.reasons)
@@ -884,6 +989,7 @@ local function CreatePlayersWindow()
     search:SetScript("OnTextChanged", Refresh)
     frame:SetScript("OnShow", Refresh)
     frame.Refresh = Refresh
+    TrackPresenceRows(frame, rows)
     return frame
 end
 
@@ -920,7 +1026,7 @@ local function CreateAssociatedWindow()
     searchLabel:SetText("Search names, realms, or linked characters")
 
     local Refresh
-    local Sort = AddSortHeaders(frame, -136, 508, function() Refresh() end)
+    local Sort = AddSortHeaders(frame, -136, 508, function() Refresh() end, nil, 40)
     local ReadClassFilter = AddClassFilter(frame, 229, -137, function() Refresh() end)
     local linkHeader = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     linkHeader:SetPoint("TOPLEFT", 349, -140)
@@ -968,8 +1074,8 @@ local function CreateAssociatedWindow()
                 row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_HEIGHT)
                 row:SetPoint("RIGHT", 0, 0)
                 row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-                row.name:SetPoint("LEFT", 5, 0)
-                row.name:SetWidth(195)
+                row.name:SetPoint("LEFT", 21, 0)
+                row.name:SetWidth(179)
                 row.name:SetJustifyH("LEFT")
                 row.name:SetMaxLines(1)
                 AddAppearanceIcons(row, 208)
@@ -986,9 +1092,13 @@ local function CreateAssociatedWindow()
                 row.historyButton:SetPoint("RIGHT", -4, 0)
                 row.historyButton:SetText("Linked History")
                 AddHistoryTooltip(row.historyButton)
+                AddPresenceDot(row, 11)
+                AddPlayerContactMenu(row)
                 rows[i] = row
             end
             local row = rows[i]
+            row.contactEntry = entry
+            UpdatePresenceDot(row)
             row.name:SetText(entry.name)
             ShowAppearanceIcons(row, entry)
             local linkedName = entry.linkedTo or "Known player"
@@ -1010,6 +1120,7 @@ local function CreateAssociatedWindow()
         Refresh()
     end)
     frame.Refresh = Refresh
+    TrackPresenceRows(frame, rows)
     return frame
 end
 
@@ -1254,8 +1365,36 @@ function ns.RefreshPlayerListWindows(keepScroll)
     RefreshAllWindows(keepScroll)
 end
 
+local presenceEvents = CreateFrame("Frame")
+for _, event in ipairs({
+    "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "GROUP_ROSTER_UPDATE", "UNIT_CONNECTION",
+    "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE", "INITIAL_CLUBS_LOADED",
+    "CLUB_MEMBER_PRESENCE_UPDATED", "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED",
+    "FRIENDLIST_UPDATE", "LEGACY_FRIEND_SYSTEM_STATUS_UPDATED", "BN_CONNECTED", "BN_DISCONNECTED",
+    "BN_FRIEND_INFO_CHANGED", "BN_FRIEND_LIST_SIZE_CHANGED", "BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE",
+}) do
+    pcall(presenceEvents.RegisterEvent, presenceEvents, event)
+end
+presenceEvents:SetScript("OnEvent", function(_, event, unit)
+    if event == "UNIT_CONNECTION" then
+        unit = ns.SafeString(unit)
+        if not unit or not (unit == "target" or unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
+    elseif event == "PLAYER_GUILD_UPDATE" and ns.SafeString(unit) ~= "player" then
+        return
+    end
+    local snapshot
+    for _, frame in pairs(windows) do
+        if frame.RefreshPresence and frame:IsShown() then
+            snapshot = snapshot or ns.ReadPlayerPresence()
+            playerPresence = snapshot
+            frame.RefreshPresence()
+        end
+    end
+end)
+
 local function ShowListWindow(window, settingsPage)
     local alreadyShown = window:IsShown()
+    if window.RefreshPresence then playerPresence = ns.ReadPlayerPresence() end
     ns.ShowWindow(window, settingsPage)
     -- A hidden window refreshes in OnShow; raising a visible window does not.
     if alreadyShown then window.Refresh() end

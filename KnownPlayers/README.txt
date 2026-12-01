@@ -18,9 +18,13 @@ SETTINGS
   options together. WoW's Enemy Nameplates option controls hostile units
   separately.
 - Player Nameplates: choose what to track, how long to remember each reason, and
-  which reason takes priority. Use Manage beside a category to open its list, then click
-  History on a player row. In Known Battle.net Alts, Linked History opens the
-  history of the saved character shown under Recognized through.
+  which reason takes priority. Drag to set priority within the public chat or
+  other tracker group. Use Manage beside a category to open its list, then click
+  History on a player row. Right-click a player row to whisper or invite that
+  character. A green dot means online, red means offline, and gray means status
+  unknown. Hover over a gray dot for the last time KnownPlayers saw that character.
+  In Known Battle.net Alts, Linked History opens the history of the
+  saved character shown under Recognized through.
   Add players manually through the portrait right-click menu or /kp remember
   while targeting another player. Same-realm space/hyphen duplicates are merged on load
   when GUIDs do not conflict; category histories and timestamps are retained.
@@ -130,8 +134,8 @@ refers to your own combat. Health bars fade as you leave combat where the
 addon can update the nameplate. WoW may limit changes to protected frames.
 With Known Only enabled, a player's pets, guardians, and totems follow that
 player's visibility when WoW supplies the owner's identity and a nameplate.
-Player Nameplates has separate toggles for showing friendly totems and other
-minions. Appearance controls their nameplate names and health bars separately.
+Appearance has separate toggles for showing friendly totems and other minions,
+alongside independent controls for their names and health bars.
 Each health bar can use Always, In combat, Never, or Default.
 Default follows the player health-bar setting for enabled friendly minions
 and totems while Known Only is active. Other nameplates use WoW's bar by default.

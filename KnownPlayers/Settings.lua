@@ -73,6 +73,7 @@ function ns.ApplyKnownPlayersSettings(settings, initialScans, refresh)
     if ns.SyncNameplateClicks then ns.SyncNameplateClicks() end
     refresh(RefreshSettingsControls)
     refresh(ns.RefreshMinimapButton)
+    if ns.RefreshGuildLocations then refresh(ns.RefreshGuildLocations) end
     refresh(ns.RefreshKnownNameplates)
     refresh(ns.RefreshPlayerListWindows)
 end
@@ -796,12 +797,26 @@ local function AddPriorityTable(body, top, options)
     guide:SetColorTexture(0.96, 0.77, 0.33, 1)
     guide:SetHeight(2)
     guide:Hide()
+    local divider
+    if options.player then
+        divider = body:CreateTexture(nil, "ARTWORK")
+        divider:SetColorTexture(0.65, 0.57, 0.43, 0.45)
+        divider:SetSize(CONTENT_WIDTH - TABLE_LEFT - CONTENT_RIGHT_PADDING, 1)
+    end
     local drag
 
     local function Layout()
         local order = KnownPlayersSettings[orderKey]
         local y = top - 22
+        local previousWasChat = false
         for _, key in ipairs(order) do
+            local isChat = options.player and ns.IsPublicChatCategory(key)
+            if previousWasChat and not isChat then
+                divider:ClearAllPoints()
+                divider:SetPoint("TOPLEFT", body, "TOPLEFT", TABLE_LEFT, y - 5)
+                y = y - 12
+            end
+            previousWasChat = isChat
             local row = rows[key]
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", body, "TOPLEFT", TABLE_LEFT, y)
@@ -833,11 +848,17 @@ local function AddPriorityTable(body, top, options)
                 if nextScroll ~= scroll then scroller:SetVerticalScroll(nextScroll) end
             end
         end
+        local destination = #drag.order
         for index, key in ipairs(drag.order) do
             local bottom = rows[key]:GetBottom()
-            if bottom and y >= bottom then return index end
+            if bottom and y >= bottom then
+                destination = index
+                break
+            end
         end
-        return #drag.order
+        if options.player
+            and ns.IsPublicChatCategory(drag.order[drag.index]) ~= ns.IsPublicChatCategory(drag.order[destination]) then return end
+        return destination
     end
 
     local function Preview(_, elapsed)
@@ -874,7 +895,7 @@ local function AddPriorityTable(body, top, options)
             grip:SetSize(3, 3)
             grip:SetPoint("CENTER", handle, "CENTER", dot % 2 == 0 and -3 or 3, 5 - 5 * math.floor(dot / 2))
         end
-        AddControlTooltip(handle, "Drag to change priority")
+        AddControlTooltip(handle, options.player and "Drag to change priority within this group" or "Drag to change priority")
         handle:SetScript("OnDragStart", function(self)
             CancelDrag()
             local order = KnownPlayersSettings[orderKey]
@@ -909,6 +930,8 @@ local function AddPriorityTable(body, top, options)
             AddRetentionDropdown(row, key, TRACKING_CONTROLS.durationX, function()
                 if ready then Layout() end
             end)
+        end
+        if options.player and not ns.IsPublicChatCategory(key) then
             local manage = Button(row, "Manage", TRACKING_CONTROLS.manage, function()
                 ns.OpenPlayerList(key, options.page)
             end)
@@ -930,9 +953,7 @@ local function BuildPlayerPage(parent)
     local page, body = NewScrollingPage(parent)
     Label(body, "The highest enabled category sets the color. Use Manage to open its player list.", 21, -14)
     Label(body, "Chat memory is tied to each chat category’s Remember for setting.", 21, -33, "GameFontHighlightSmall")
-    AddFriendlyMinionVisibility(body, 20, -52, false)
-    AddFriendlyMinionVisibility(body, 235, -52, true)
-    AddPriorityTable(body, -82, {
+    AddPriorityTable(body, -57, {
         player = true,
         page = page,
         orderKey = "nameplateColorOrder",
@@ -1033,10 +1054,11 @@ end
 
 local function AddSummonAppearanceControls(box, isTotem)
     local padding = 12
-    local nameToggleY = -35
+    local nameToggleY = -61
     local healthKey = isTotem and "totemHealthBarMode" or "minionHealthBarMode"
     local nameKey = isTotem and "showTotemName" or "showMinionName"
     Label(box, isTotem and "Totems" or "Minions", padding, -12, "GameFontNormal")
+    AddFriendlyMinionVisibility(box, padding, -35, isTotem)
     Checkbox(box, padding, nameToggleY, isTotem and "Show totem name" or "Show minion name",
         KnownPlayersSettings[nameKey] ~= false, function(checked)
             KnownPlayersSettings[nameKey] = checked
@@ -1162,7 +1184,7 @@ local function BuildAppearancePage(parent)
         AddAppearanceBoxes(body, body, "TOPLEFT", TABLE_LEFT, appearanceTop, appearanceHeight)
     AddAppearanceControls(playerAppearance, false)
     AddAppearanceControls(npcAppearance, true)
-    local summonGap, summonHeight = 12, 122
+    local summonGap, summonHeight = 12, 148
     local minionAppearance, totemAppearance =
         AddAppearanceBoxes(body, playerAppearance, "BOTTOMLEFT", 0, -summonGap, summonHeight)
     AddSummonAppearanceControls(minionAppearance, false)
@@ -1189,11 +1211,31 @@ local function BuildAppearancePage(parent)
     return page
 end
 
+local function BuildLocationsPage(parent)
+    local page, body = NewScrollingPage(parent)
+    body:SetHeight(134)
+    Label(body, "Guildmate locations", TABLE_LEFT, -16, "GameFontNormal")
+    local text = Label(body, "Counts use the zones reported by the guild roster.", TABLE_LEFT, -38, "GameFontNormalSmall")
+    text:SetPoint("TOPRIGHT", body, "TOPRIGHT", -CONTENT_RIGHT_PADDING, -38)
+    Checkbox(body, TABLE_LEFT, -61, "Show guildmates in your zone on the minimap button",
+        KnownPlayersSettings.showGuildLocationMinimap, function(checked)
+            KnownPlayersSettings.showGuildLocationMinimap = checked
+            ns.RefreshGuildLocations()
+        end, function() return KnownPlayersSettings.showGuildLocationMinimap end)
+    Checkbox(body, TABLE_LEFT, -90, "Show guildmate counts by zone on the world map",
+        KnownPlayersSettings.showGuildLocationWorldMap, function(checked)
+            KnownPlayersSettings.showGuildLocationWorldMap = checked
+            ns.RefreshGuildLocations()
+        end, function() return KnownPlayersSettings.showGuildLocationWorldMap end)
+    return page
+end
+
 local SETTINGS_PAGES = {
     {title = "KnownPlayers", build = BuildHomePage},
     {title = "Player Nameplates", build = BuildPlayerPage},
     {title = "NPC Nameplates", build = BuildNPCPage},
     {title = "Appearance", build = BuildAppearancePage},
+    {title = "Locations", build = BuildLocationsPage},
 }
 
 local function CreateSettingsPage(definition, parent)

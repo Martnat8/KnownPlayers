@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- Show your current zone, subzone, and available map coordinates in the minimap button tooltip.
+- Add Locations settings for a same-zone guildmate count on the minimap button and guildmate counts by zone on the world map.
+- Draw guild count circles above world map artwork and keep their tooltips open while roster counts update.
+- Show guild count circles on OpenMap's stitched world map when the world map option is enabled.
+- Show guild count circles on MapWise's outdoor world map using its paper and terrain projections.
+- Read guild locations from the in-game guild roster and request a refresh when opening the world map.
+- Make guild location counts easier to read with a bright green dashed ring, a dark circular backing, and a white count.
+- List reported guildmates by name in the world map marker tooltip.
+- Move friendly minion and totem visibility toggles to Appearance.
+- Separate Yells, Trade Chat, and General Chat from other nameplate trackers and remove their Manage buttons.
+- Add Whisper and Invite to Party to player-list right-click menus.
+- Keep both contact actions selectable and let WoW try the saved character name.
+- Show online, offline, or unknown beside players in lists, with the last recorded encounter on the unknown dot's tooltip.
+
 ## [0.5.3b16] - 2026-11-30
 
 - Show or hide minion and totem names independently of their health bars in Appearance, with spacing that matches the player and NPC controls. Move friendly nameplate visibility to Player Nameplates.

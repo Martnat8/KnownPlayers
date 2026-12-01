@@ -56,29 +56,30 @@ function ns.InitializeNameplateColors()
             settings.nameplateCategoryColors[key] = {rgb[1], rgb[2], rgb[3]}
         end
     end
-    local clean, seen = {}, {}
+    local chat, other, seen = {}, {}, {}
+    local function AddCategory(key)
+        if not DEFAULT_COLORS[key] or seen[key] then return end
+        local group = ns.IsPublicChatCategory(key) and chat or other
+        group[#group + 1] = key
+        seen[key] = true
+    end
     local upgradePriority = not settings.nameplatePriorityVersion
     if upgradePriority then
         for index = 1, 3 do
-            local key = DEFAULT_ORDER[index]
-            clean[index], seen[key] = key, true
+            AddCategory(DEFAULT_ORDER[index])
         end
         settings.nameplatePriorityVersion = 1
     end
     for _, key in ipairs(settings.nameplateColorOrder) do
-        if DEFAULT_COLORS[key] and not seen[key] then clean[#clean+1] = key; seen[key] = true end
+        AddCategory(key)
     end
     if upgradePriority and not seen.avoid then
-        table.insert(clean, 4, "avoid")
+        table.insert(other, 1, "avoid")
         seen.avoid = true
     end
-    for _, key in ipairs(DEFAULT_ORDER) do
-        if not seen[key] then
-            clean[#clean+1] = key
-            seen[key] = true
-        end
-    end
-    settings.nameplateColorOrder = clean
+    for _, key in ipairs(DEFAULT_ORDER) do AddCategory(key) end
+    for _, key in ipairs(other) do chat[#chat + 1] = key end
+    settings.nameplateColorOrder = chat
     settings.npcNameplateCategoryColors =
         type(settings.npcNameplateCategoryColors) == "table" and settings.npcNameplateCategoryColors or {}
     local migrateNPCColors = not settings.npcNameplatePaletteVersion

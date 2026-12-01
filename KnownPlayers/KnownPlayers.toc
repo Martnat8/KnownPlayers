@@ -16,9 +16,12 @@ Identity.lua
 Colors.lua
 NameplateCVars.lua
 Nameplates.lua
+Locations.lua
+Locations.xml
 Settings.lua
 Minimap.lua
 Windows.lua
+Presence.lua
 PlayerList.lua
 BackupWindow.lua
 Tracking.lua

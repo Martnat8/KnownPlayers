@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.3b18] - 2026-12-02
+
 - Add nearby KnownPlayers sightings to world-map zone counts and group tooltip names by Player Nameplates category order.
 - Show each player under their highest-priority map tooltip category, display sighting ages, and make map memory configurable in Locations.
 - Add a timestamped encounter log to Player History and keep personal notes accessible from the same window.

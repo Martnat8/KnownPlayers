@@ -19,6 +19,22 @@ for _, category in ipairs(ns.PlayerCategories) do categories[category.key] = cat
 ns.PlayerCategoryByKey = categories
 ns.AssociatedCategory = {key = "associated", label = "Known Battle.net Alts", tracking = "trackBattleNetAssociations"}
 ns.ChatRetentionChoices = {{30, "30 seconds"}, {60, "1 minute"}, {120, "2 minutes"}, {300, "5 minutes"}}
+ns.LocationMemoryChoices = {
+    {30, "30 seconds"}, {60, "1 minute"}, {120, "2 minutes"}, {300, "5 minutes"},
+    {900, "15 minutes"}, {1800, "30 minutes"},
+}
+
+function ns.IsLocationMemoryDuration(seconds)
+    for _, choice in ipairs(ns.LocationMemoryChoices) do
+        if seconds == choice[1] then return true end
+    end
+    return false
+end
+
+function ns.GetLocationMemory()
+    local seconds = KnownPlayersSettings and KnownPlayersSettings.mapSightingSeconds
+    return ns.IsLocationMemoryDuration(seconds) and seconds or 60
+end
 
 function ns.IsPublicChatCategory(key)
     local category = categories[key]

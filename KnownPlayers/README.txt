@@ -6,8 +6,11 @@ Restart WoW or run /reload. Type /kp options to open settings.
 Keep a backup of your SavedVariables before installing a new development build.
 
 SETTINGS
-- KnownPlayers: enable player and NPC nameplate filtering separately, control the
-  minimap button, and reset preferences without deleting stored characters.
+- Settings: enable player and NPC nameplate filtering separately, control the
+  minimap button and world-map location bubbles, and reset preferences
+  without deleting stored characters. Map memory controls how long recent
+  sightings remain on the world map. Lists on the world map controls which
+  categories can appear in the bubbles. Whisper, Trade, and Target start off.
   Use Clickable nameplates outside combat to control clicks on friendly and
   enemy nameplates. Select it again to restore the previous click areas.
   Filtered nameplates are hidden. A plate can stay visible if WoW does not
@@ -17,12 +20,13 @@ SETTINGS
   visibility outside combat. Enable nameplate settings turns on the listed
   options together. WoW's Enemy Nameplates option controls hostile units
   separately.
-- Player Nameplates: choose what to track, how long to remember each reason, and
+- Player Lists: choose what to track, how long to remember each reason, and
   which reason takes priority. Drag to set priority within the public chat or
-  other tracker group. Use Manage beside a category to open its list, then click
+  other tracker group. Use List beside a category to open its list, then click
   History on a player row. Right-click a player row to whisper or invite that
-  character. A green dot means online, red means offline, and gray means status
-  unknown. Hover over a gray dot for the last time KnownPlayers saw that character.
+  character. Green means online and red means offline. Blue indicates a sighting
+  within 30 minutes when online status is unknown. Gray also means status is
+  unknown. Hover over a blue or gray dot for the last-seen time when available.
   In Known Battle.net Alts, Linked History opens the history of the
   saved character shown under Recognized through.
   Add players manually through the portrait right-click menu or /kp remember
@@ -36,9 +40,13 @@ SETTINGS
   The trash can removes the selected reason in a category list or forgets
   the entire character in All Players. Click History or choose View Player
   History in the portrait menu to see the last activity for each saved
-  reason. Edit the personal note and comma-separated tags there, then
-  click Save. Most recent first sorts by the latest recorded activity.
-- NPC Nameplates: check the QuestieDB connection, choose service categories and
+  reason and the newest 100 encounters per player. The log records times and
+  available zones. Each encounter type logs once per player every 24 hours,
+  with party and trade exempt. Targeting is omitted from the log.
+  Use Show note to edit the personal note, then click Save
+  to save notes and comma-separated tags. Most recent first sorts by the
+  latest recorded activity.
+- NPC Lists: check the QuestieDB connection, choose service categories and
   their priority, and manage remembered NPCs and their retention. NPCs are remembered using the portrait's
   right-click menu or /kp npctoggle while targeting a creature. Pin an NPC in
   the manager or portrait menu to keep it from expiring.
@@ -46,7 +54,7 @@ SETTINGS
   distances, and minimum opacity.
 
 Use Undo in the lists or /kp undo within 30 seconds of the last individual
-removal. Use Backup & Restore on the KnownPlayers tab for bulk clears.
+removal. Use Backup & Restore on the Settings tab for bulk clears.
 
 BACKUP & RESTORE
 Create a dated manual restore point or use the latest automatic point saved
@@ -90,7 +98,7 @@ kept separately by creature
 ID. Battle.net associations are based on friends' observed characters and
 require a directly known character with a reason other than Avoid to anchor
 recognition. Toggle Avoid with the skull button next to Favorite or use
-Add to Avoid on a player portrait. Open the Avoid list from Player Nameplates.
+Add to Avoid on a player portrait. Open the Avoid list from Player Lists.
 
 NPC CATEGORIES & COLORS
 Automatic NPC service recognition uses the separately installed QuestieDB
@@ -102,7 +110,7 @@ Appearance to choose their name colors. NPCs with multiple enabled roles use you
 highest enabled category wins. The default order is Manually Remembered,
 Flight Masters, Trainers, Bankers, Vendors, Repair NPCs, Innkeepers,
 Auctioneers, and Quest NPCs.
-Use the up/down buttons in NPC Nameplates to change the order.
+Use the drag handles in NPC Lists to change the order.
 Use /kp npcsource to view the live connection status. If QuestieDB is missing
 or incompatible, automatic service classifications will not be available.
 The addon does not copy QuestieDB data into SavedVariables. The settings

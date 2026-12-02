@@ -20,7 +20,7 @@ for _, path in ipairs(arg) do
     assert(listed[path:gsub("\\", "/")], path .. " is missing from " .. toc)
 end
 
-local frames, fontStrings = {}, {}
+local frames, fontStrings, textures = {}, {}, {}
 local attachedMinimapMask
 local function Noop() end
 local widget = setmetatable({
@@ -44,6 +44,8 @@ function widget:HookScript(script, handler)
     end
 end
 function widget:SetSize(width, height) self.width, self.height = width, height end
+function widget:SetRotation(radians) self.rotation = radians end
+function widget:SetResizeBounds(_, _, _, maxHeight) self.maxResizeHeight = maxHeight end
 function widget:SetID(id) self.id = id end
 function widget:GetID() return self.id end
 function widget:SetPoint(point, target, relativePoint, x, y)
@@ -96,7 +98,13 @@ function widget:CreateFontString()
     fontStrings[#fontStrings + 1] = label
     return label
 end
-widget.CreateTexture, widget.GetFontString = NewWidget, NewWidget
+function widget:CreateTexture(_, layer)
+    local texture = NewWidget()
+    texture.parent, texture.layer = self, layer
+    textures[#textures + 1] = texture
+    return texture
+end
+widget.GetFontString = NewWidget
 widget.CreateMaskTexture = NewWidget
 
 function CreateFrame(_, name, parent, template)
@@ -107,6 +115,7 @@ function CreateFrame(_, name, parent, template)
         frame.height = 26
     end
     if template == "UIPanelScrollFrameTemplate" then frame.ScrollBar = NewWidget() end
+    if template == "PanelTopTabButtonTemplate" then frame:SetSize(80, 24) end
     if template == "BasicFrameTemplateWithInset" then frame.TitleText = NewWidget() end
     frames[#frames + 1] = frame
     return frame
@@ -117,7 +126,8 @@ Minimap = NewWidget()
 Minimap:SetSize(140, 140)
 UIParent = NewWidget()
 PanelTemplates_TabResize, PanelTemplates_ResizeTabsToFit = Noop, Noop
-PanelTemplates_SetTab, PanelTemplates_SetNumTabs = Noop, Noop
+function PanelTemplates_SetTab(frame, selected) frame.selectedTab = selected end
+PanelTemplates_SetNumTabs = Noop
 local settingsPanel
 function InterfaceOptions_AddCategory(panel) settingsPanel = panel end
 time = os.time
@@ -129,8 +139,12 @@ local tickerStarted = false
 C_Timer = {NewTicker = function() tickerStarted = true end}
 
 local npcDistance, distanceWrites = "45.25", 0
+local nativeNameplates = {}
 C_CVar = {
-    GetCVar = function(key) if key == "nameplateMaxDistance" then return npcDistance end end,
+    GetCVar = function(key)
+        if key == "nameplateMaxDistance" then return npcDistance end
+        return nativeNameplates[key]
+    end,
     SetCVar = function(key, value)
         assert(key == "nameplateMaxDistance")
         npcDistance = tonumber(value) > 55 and "55" or value
@@ -160,6 +174,9 @@ for i = 1, #frames do
 end
 assert(settingsPanel and tickerStarted and type(SlashCmdList.KNOWNPLAYERS) == "function",
     "KnownPlayers did not finish ADDON_LOADED startup")
+local tabTitles = {"Player Lists", "NPC Lists", "Appearance", "Settings"}
+assert(settingsPanel.name == "KnownPlayers" and #settingsPanel.Tabs == #tabTitles and settingsPanel.selectedTab == 4)
+for index, title in ipairs(tabTitles) do assert(settingsPanel.Tabs[index]:GetText() == title) end
 assert(attachedMinimapMask and attachedMinimapMask.allPointsTarget.width == 20,
     "the minimap icon should fill its circular mask")
 local centeredScroller = false
@@ -178,7 +195,7 @@ for _, frame in ipairs(frames) do
 end
 assert(centeredScroller, "Appearance should make room for the scrollbar when content overflows")
 
-local playerFilter, npcFilter, clickToggle, badgeClickToggle, minimapToggle, backupsButton, resetButton
+local playerFilter, npcFilter, clickToggle, badgeClickToggle, minimapToggle, backupsButton, resetButton, setupApplyButton
 local chatKeys = {["Whisper"] = "whisper", ["General Chat"] = "generalChat", ["Trade Chat"] = "tradeChat", ["Yells"] = "yell"}
 local chatRows, targetRow, avoidRow = {}, nil, nil
 for _, frame in ipairs(frames) do
@@ -190,11 +207,11 @@ for _, frame in ipairs(frames) do
         clickToggle = frame
     elseif frame.Text and frame.Text.text == "Clickable chat badges" then
         badgeClickToggle = frame
-    elseif frame.Text and chatKeys[frame.Text.text] then
+    elseif frame.Text and frame.parent.tracking == frame and chatKeys[frame.Text.text] then
         chatRows[chatKeys[frame.Text.text]] = frame.parent
-    elseif frame.Text and frame.Text.text == "Target" then
+    elseif frame.Text and frame.parent.tracking == frame and frame.Text.text == "Target" then
         targetRow = frame.parent
-    elseif frame.Text and frame.Text.text == "Avoid" then
+    elseif frame.Text and frame.parent.tracking == frame and frame.Text.text == "Avoid" then
         avoidRow = frame.parent
     elseif frame.Text and frame.Text.text == "Show minimap button" then
         minimapToggle = frame
@@ -202,11 +219,13 @@ for _, frame in ipairs(frames) do
         backupsButton = frame
     elseif frame:GetText() == "Reset Settings to Defaults" then
         resetButton = frame
+    elseif frame:GetText() == "Enable nameplate settings" then
+        setupApplyButton = frame
     end
 end
 assert(playerFilter and npcFilter and playerFilter.topOffset > npcFilter.topOffset,
     "Both nameplate filtering toggles must be available on the main page")
-assert(clickToggle and clickToggle.parent == npcFilter.parent and clickToggle.topOffset < npcFilter.topOffset)
+assert(clickToggle)
 assert(badgeClickToggle and badgeClickToggle.parent == clickToggle.parent
     and badgeClickToggle.topOffset < clickToggle.topOffset and badgeClickToggle.leftOffset == clickToggle.leftOffset)
 assert(minimapToggle and minimapToggle.parent == clickToggle.parent
@@ -214,19 +233,29 @@ assert(minimapToggle and minimapToggle.parent == clickToggle.parent
 local homeContent = clickToggle.parent
 local homeScroller = homeContent.parent
 local homePage = homeScroller.parent
-local versionLabel, repositoryLabel, setupCard, chatMemoryLabel
+local filterHeader = playerFilter.parent
+assert(npcFilter.parent == filterHeader and filterHeader.parent == homePage
+    and filterHeader.topLeftTarget == homePage and filterHeader:IsShown())
+assert(filterHeader.topOffset - filterHeader:GetHeight() == homeScroller.topOffset,
+    "The filtering controls should sit above the scrolling viewport")
+assert(npcFilter.topOffset - npcFilter:GetHeight() > -filterHeader:GetHeight())
+local versionLabel, repositoryLabel, setupCard, chatMemoryLabel, locationsSection
 for _, label in ipairs(fontStrings) do
     local value = label:GetText()
+    assert(value ~= "Saved players", "Player Lists should omit the Saved players header")
     if label.parent == homePage or label.parent == clickToggle.parent then
         assert(value ~= "Minimap" and value ~= "Settings maintenance")
         if value == "Version " .. ns.AddonVersion then versionLabel = label end
         if value == "https://github.com/Martnat8/KnownPlayers" then repositoryLabel = label end
     end
     if value == "Nameplate setup" and label.parent.parent == homeContent then setupCard = label.parent end
+    if value == "Player locations" and label.parent.parent == homeContent then locationsSection = label.parent end
+    assert(value ~= "Map counts combine guild reports and recent nearby sightings.")
     assert(value ~= "Chat Memory", "Chat memory must use the category controls")
     if value == "Chat memory is tied to each chat category’s Remember for setting." then chatMemoryLabel = label end
 end
 assert(chatMemoryLabel and chatMemoryLabel.parent ~= homeContent)
+assert(locationsSection, "Location settings must be in the Settings page's scrolling content")
 local summonSettingKeys = {
     Minions = {"minionHealthBarMode", "showMinionName", "Show minion name", "Show friendly minions"},
     Totems = {"totemHealthBarMode", "showTotemName", "Show totem name", "Show friendly totems"},
@@ -305,13 +334,18 @@ local order = KnownPlayersSettings.nameplateColorOrder
 assert(table.concat(order, ",", 1, 3) == "yell,tradeChat,generalChat")
 assert(chatRows.generalChat.topOffset - avoidRow.topOffset > chatRows.generalChat:GetHeight(),
     "A divider should leave space between public chat and other trackers")
-local manageRows = {}
+local listRows = {}
 for _, frame in ipairs(frames) do
-    if frame:GetText() == "Manage" then manageRows[frame.parent] = true end
+    if frame:GetText() == "List" then listRows[frame.parent] = true end
 end
-assert(manageRows[chatRows.whisper] and manageRows[targetRow] and manageRows[avoidRow])
-assert(not (manageRows[chatRows.yell] or manageRows[chatRows.tradeChat] or manageRows[chatRows.generalChat]))
+assert(listRows[chatRows.whisper] and listRows[targetRow] and listRows[avoidRow])
+assert(not (listRows[chatRows.yell] or listRows[chatRows.tradeChat] or listRows[chatRows.generalChat]))
 local priorityBody, dragHandle = chatRows.yell.parent, nil
+local dragGlow
+for _, texture in ipairs(textures) do
+    if texture.parent == priorityBody and texture.layer == "BACKGROUND" then dragGlow = texture end
+end
+assert(dragGlow and not dragGlow:IsShown())
 local priorityScroller = priorityBody.parent
 local cursorX, cursorY = 160, 0
 local function SetCursorAtRow(row) cursorY = (row:GetBottom() + 8) * 2 end
@@ -333,20 +367,30 @@ for _, frame in ipairs(frames) do
     end
 end
 assert(dragHandle and dragHandle.dragButton == "LeftButton" and dragHandle.leftOffset == 0)
+local arrowShaft, arrowTips = nil, 0
+for _, texture in ipairs(textures) do
+    if texture.parent == dragHandle then
+        if texture.rotation then arrowTips = arrowTips + 1
+        else arrowShaft = texture end
+    end
+end
+assert(arrowShaft and arrowShaft.height == 13 and arrowTips == 4, "The drag handle should show a vertical double arrow")
 assert(chatRows.yell.tracking.leftOffset > dragHandle.leftOffset)
 SetCursorAtRow(chatRows.yell)
 dragHandle:OnDragStart()
+assert(dragGlow:IsShown() and dragGlow.allPointsTarget == chatRows.yell)
 cursorY = 82
 priorityBody:OnUpdate(0.1)
 assert(scroll > 0 and order[1] == "yell", "Scrolling while dragging must leave the saved order intact")
 SetCursorAtRow(targetRow)
 dragHandle:OnDragStop()
-assert(order[1] == "yell", "A drop across the divider should leave the order intact")
+assert(not dragGlow:IsShown() and order[1] == "yell", "A drop across the divider should cancel the drag")
 SetCursorAtRow(chatRows.yell)
 dragHandle:OnDragStart()
 SetCursorAtRow(chatRows.generalChat)
 dragHandle:OnDragStop()
-assert(table.concat(order, ",", 1, 3) == "tradeChat,generalChat,yell", "A drop should reorder public chat rows")
+assert(not dragGlow:IsShown() and table.concat(order, ",", 1, 3) == "tradeChat,generalChat,yell",
+    "A drop should reorder public chat rows and clear the glow")
 KnownPlayersSettings.nameplateColorOrder = {"target", "tradeChat", "manual", "generalChat", "yell"}
 ns.InitializeNameplateColors()
 assert(table.concat(KnownPlayersSettings.nameplateColorOrder, ",", 1, 5) == "tradeChat,generalChat,yell,target,manual",
@@ -355,41 +399,62 @@ SetCursorAtRow(chatRows.yell)
 dragHandle:OnDragStart()
 cursorX = 0
 dragHandle:OnDragStop()
-assert(KnownPlayersSettings.nameplateColorOrder[3] == "yell", "Dropping outside the table should cancel")
-assert(versionLabel and repositoryLabel and repositoryLabel.bottomLeftTarget == homePage
-    and repositoryLabel.bottomLeftPoint == "BOTTOMLEFT" and versionLabel.bottomLeftTarget == repositoryLabel
-    and versionLabel.bottomLeftPoint == "TOPLEFT")
-local footerTop = repositoryLabel.bottomLeftOffset + repositoryLabel:GetStringHeight()
-    + versionLabel.bottomLeftOffset + versionLabel:GetStringHeight()
-assert(backupsButton and backupsButton.parent == homePage and backupsButton.topLeftTarget == homePage
-    and backupsButton.topLeftPoint == "BOTTOMLEFT" and backupsButton.topOffset == homeScroller.bottomRightOffset)
-assert(resetButton and resetButton.parent == homePage and resetButton.topLeftTarget == backupsButton
+assert(not dragGlow:IsShown() and KnownPlayersSettings.nameplateColorOrder[3] == "yell",
+    "Dropping outside the table should cancel")
+SetCursorAtRow(chatRows.yell)
+dragHandle:OnDragStart()
+assert(dragGlow:IsShown())
+dragHandle:OnHide()
+assert(not dragGlow:IsShown() and not priorityBody.OnUpdate, "Hiding the handle should cancel the drag")
+
+assert(backupsButton and backupsButton.parent == homeContent and backupsButton.topLeftTarget == locationsSection
+    and backupsButton.topLeftPoint == "BOTTOMLEFT" and backupsButton.topOffset < 0)
+assert(resetButton and resetButton.parent == homeContent and resetButton.topLeftTarget == backupsButton
     and resetButton.topLeftPoint == "BOTTOMLEFT")
-assert(backupsButton.topOffset - backupsButton:GetHeight() + resetButton.topOffset - resetButton:GetHeight() > footerTop,
-    "both actions should sit above the version")
+assert(versionLabel and versionLabel.parent == homeContent and versionLabel.topLeftTarget == resetButton)
+assert(repositoryLabel and repositoryLabel.parent == homeContent and repositoryLabel.topLeftTarget == versionLabel)
+local function FooterBottom()
+    return locationsSection.topOffset - locationsSection:GetHeight()
+        + backupsButton.topOffset - backupsButton:GetHeight() + resetButton.topOffset - resetButton:GetHeight()
+        + versionLabel.topOffset - versionLabel:GetStringHeight() + repositoryLabel.topOffset - repositoryLabel:GetStringHeight()
+end
 local function CheckSectionGaps(filteringBottom)
     local above = filteringBottom - clickToggle.topOffset
-    local below = homeContent:GetHeight() + minimapToggle.topOffset - minimapToggle:GetHeight()
+    local below = homeContent:GetHeight() + FooterBottom()
     assert(above >= 18 and above == below, "the two sections must leave equal space around the options")
+    assert(locationsSection.topOffset < minimapToggle.topOffset - minimapToggle:GetHeight())
 end
 
-homeScroller:SetHeight(350)
+homeScroller:SetHeight(650)
 homeScroller:OnSizeChanged()
-CheckSectionGaps(npcFilter.topOffset - npcFilter:GetHeight())
+CheckSectionGaps(0)
 assert(homeContent:GetHeight() == homeScroller:GetHeight())
-local footerY = backupsButton.topOffset
 homeScroller:SetHeight(180)
 homeScroller:OnSizeChanged()
+local collapsedFooter = FooterBottom()
 npcFilter:SetChecked(true)
 npcFilter:OnClick()
 assert(setupCard and setupCard:IsShown() and homeContent:GetHeight() > homeScroller:GetHeight())
 CheckSectionGaps(setupCard.topOffset - setupCard:GetHeight())
-assert(backupsButton.topOffset == footerY and repositoryLabel.bottomLeftTarget == homePage,
-    "the footer must remain fixed when nameplate setup messages overflow the panel")
+assert(FooterBottom() < collapsedFooter, "The actions should move down with expanding settings content")
+assert(filterHeader:IsShown() and playerFilter:IsShown() and npcFilter:IsShown())
+local readNameplateSetting, enableNameplateSettings = ns.GetNameplateSetting, ns.EnableNameplateSettings
+local applied
+ns.GetNameplateSetting = function() return applied == true end
+ns.EnableNameplateSettings = function(pending)
+    assert(table.concat(pending, ",") == "npc,always")
+    applied = true
+    return true
+end
+npcFilter:OnClick()
+assert(setupApplyButton and setupApplyButton.parent == setupCard and setupApplyButton:IsShown())
+setupApplyButton:OnClick()
+assert(applied and not setupApplyButton:IsShown())
+ns.GetNameplateSetting, ns.EnableNameplateSettings = readNameplateSetting, enableNameplateSettings
 npcFilter:SetChecked(false)
 npcFilter:OnClick()
 assert(not setupCard:IsShown())
-CheckSectionGaps(npcFilter.topOffset - npcFilter:GetHeight())
+CheckSectionGaps(0)
 assert(clickToggle:GetChecked() and hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
 assert(badgeClickToggle:GetChecked() and badgeClickToggle.parent == clickToggle.parent)
 clickToggle:SetChecked(false)
@@ -408,7 +473,9 @@ assert(not KnownPlayersSettings.chatBadgesClickable)
 local npcDistanceSlider, appearanceEvents
 for _, frame in ipairs(frames) do
     if frame.OnValueChanged and frame.value == 45.25 then npcDistanceSlider = frame end
-    if frame.events.CVAR_UPDATE and frame.parent and frame.parent.fitHeightContent then appearanceEvents = frame end
+    if not appearanceEvents and frame.events.CVAR_UPDATE and frame.parent and frame.parent.fitHeightContent then
+        appearanceEvents = frame
+    end
 end
 assert(npcDistanceSlider and appearanceEvents and distanceWrites == 0)
 assert(npcDistanceSlider.minimum == 20 and npcDistanceSlider.maximum == 60)
@@ -439,13 +506,13 @@ C_Map = {
     end,
 }
 
-local function OpenLocations(window)
+local function OpenLocationControls(window)
     for _, tab in ipairs(window.Tabs) do
-        if tab:GetText() == "Locations" then
+        if tab:GetText() == "Settings" then
             tab:OnClick()
             for _, frame in ipairs(frames) do
-                if frame.Text and frame.Text:GetText() == "Show guildmates in your zone on the minimap button" then
-                    local page = frame.parent.parent.parent
+                if frame.Text and frame.Text:GetText() == "Show player location bubbles on the world map" then
+                    local page = frame.parent.parent.parent.parent
                     if page.parent == window then
                         assert(page:IsShown())
                         return frame
@@ -454,14 +521,59 @@ local function OpenLocations(window)
             end
         end
     end
-    error("No accessible Locations tab")
+    error("No accessible location controls on the Settings tab")
 end
 
-local minimapGuildToggle = OpenLocations(settingsPanel)
-assert(not minimapGuildToggle:GetChecked())
-minimapGuildToggle:SetChecked(true)
-minimapGuildToggle:OnClick()
-assert(KnownPlayersSettings.showGuildLocationMinimap == true)
+local function WorldMapListToggles(section)
+    local box
+    for _, label in ipairs(fontStrings) do
+        if label:GetText() == "Lists on the world map" and label.parent.parent == section then
+            box = label.parent
+        end
+    end
+    assert(box, "the map lists should have their own box")
+    local toggles, columns, count = {}, {}, 0
+    for _, frame in ipairs(frames) do
+        if frame.parent == box and frame.Text then
+            toggles[frame.Text:GetText()] = frame
+            columns[frame.leftOffset] = (columns[frame.leftOffset] or 0) + 1
+            count = count + 1
+        end
+    end
+    assert(count == 9 and not (toggles.Yells or toggles["General Chat"] or toggles["Trade Chat"]))
+    local order = ns.GetMapLocationCategoryOrder()
+    local left = toggles[ns.GetPlayerCategoryLabel(order[1])]
+    local right = toggles[ns.GetPlayerCategoryLabel(order[2])]
+    assert(left.leftOffset < right.leftOffset and left.topOffset == right.topOffset)
+    assert(columns[left.leftOffset] == 5 and columns[right.leftOffset] == 4)
+    return toggles
+end
+
+local bubbleToggle = OpenLocationControls(settingsPanel)
+local mapMemoryDropdown
+for _, frame in ipairs(frames) do
+    assert(not frame.Text or frame.Text:GetText() ~= "Show guildmates in your zone on the minimap button")
+    if frame.parent == bubbleToggle.parent and frame.menuSetup then mapMemoryDropdown = frame end
+end
+assert(not bubbleToggle:GetChecked())
+bubbleToggle:SetChecked(true)
+bubbleToggle:OnClick()
+assert(KnownPlayersSettings.showGuildLocationWorldMap)
+bubbleToggle:SetChecked(false)
+bubbleToggle:OnClick()
+assert(not KnownPlayersSettings.showGuildLocationWorldMap)
+local mapListToggles = WorldMapListToggles(bubbleToggle.parent)
+for label, toggle in pairs(mapListToggles) do
+    assert(toggle:GetChecked() == (label ~= "Whisper" and label ~= "Trade" and label ~= "Target"))
+end
+mapListToggles.Trade:SetChecked(true)
+mapListToggles.Trade:OnClick()
+assert(KnownPlayersSettings.mapLocationCategories.trade)
+assert(mapMemoryDropdown and mapMemoryDropdown.selectionText() == "1 minute")
+mapMemoryDropdown.menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
+    if label == "5 minutes" then select(value) end
+end})
+assert(KnownPlayersSettings.mapSightingSeconds == 300 and mapMemoryDropdown.selectionText() == "5 minutes")
 local location = ns.GetLocalLocation()
 assert(location.uiMapID == uiMapID and location.x == 0 and location.y == mapY)
 
@@ -480,16 +592,16 @@ local reads = positionReads
 launcher:OnEnter()
 assert(tooltipLines[1] == "Next Zone · Next Subzone"
     and tooltipLines[2] == "Map coordinates 25.0%, 50.0%"
-    and tooltipLines[3] == "Guild locations unavailable"
-    and tooltipLines[4] == "Click to open the KnownPlayers window." and positionReads == reads + 1)
+    and tooltipLines[3] == "Click to open the KnownPlayers window." and positionReads == reads + 1)
 local restricted = {}
 canaccessvalue = function(value) return value ~= restricted end
 subzone, mapY = "", restricted
 tooltipLines = {}
 launcher:OnEnter()
-assert(tooltipLines[1] == "Next Zone" and tooltipLines[2] == "Guild locations unavailable")
+assert(tooltipLines[1] == "Next Zone" and tooltipLines[2] == "Click to open the KnownPlayers window.")
 canaccessvalue = nil
 GameTooltip = nil
+UIParent:SetHeight(1200)
 launcher:OnClick()
 local settingsWindow
 for _, frame in ipairs(frames) do
@@ -499,5 +611,64 @@ for _, frame in ipairs(frames) do
     end
 end
 assert(settingsWindow and settingsWindow:IsShown(), "The minimap launcher did not open the KnownPlayers window")
-local windowToggle = OpenLocations(settingsWindow)
-assert(windowToggle:GetChecked())
+assert(settingsWindow.selectedTab == 4 and #settingsWindow.Tabs == #tabTitles)
+for index, title in ipairs(tabTitles) do assert(settingsWindow.Tabs[index]:GetText() == title) end
+local function ActiveStandalonePage()
+    for _, frame in ipairs(frames) do
+        if frame.parent == settingsWindow and frame.fitHeightContent and frame:IsShown() then return frame end
+    end
+end
+local function UnclippedWindowHeight(page)
+    return math.ceil((page.naturalContentHeight or page.fitHeightContent:GetHeight()) + settingsWindow.Tabs[1]:GetHeight()
+        + 65 + page.fixedTopHeight)
+end
+assert(settingsWindow:GetHeight() == UnclippedWindowHeight(assert(ActiveStandalonePage())))
+settingsWindow.Tabs[1]:OnClick()
+local playerPage = assert(ActiveStandalonePage())
+assert(settingsWindow:GetHeight() == UnclippedWindowHeight(playerPage))
+UIParent:SetHeight(480)
+UIParent:OnSizeChanged()
+assert(settingsWindow:GetHeight() == 360 and settingsWindow.maxResizeHeight == 360)
+local activeScroller = playerPage.fitHeightContent.parent
+activeScroller:OnScrollRangeChanged(0, UnclippedWindowHeight(playerPage) - settingsWindow:GetHeight())
+assert(activeScroller.mouseWheelEnabled)
+UIParent:SetHeight(1200)
+UIParent:OnSizeChanged()
+assert(settingsWindow:GetHeight() == UnclippedWindowHeight(playerPage))
+activeScroller:OnScrollRangeChanged(0, 0)
+assert(not activeScroller.mouseWheelEnabled)
+local windowToggle = OpenLocationControls(settingsWindow)
+assert(not windowToggle:GetChecked())
+local windowMapToggles = WorldMapListToggles(windowToggle.parent)
+assert(windowMapToggles.Trade:GetChecked())
+windowMapToggles.Trade:SetChecked(false)
+windowMapToggles.Trade:OnClick()
+assert(KnownPlayersSettings.mapLocationCategories.trade == false and not mapListToggles.Trade:GetChecked())
+local function CheckDefaultTab(expectedTab, message)
+    settingsWindow:Hide()
+    settingsPanel:Hide()
+    launcher:OnClick()
+    settingsPanel:Show()
+    assert(settingsWindow.selectedTab == expectedTab and settingsPanel.selectedTab == expectedTab, message)
+end
+
+KnownPlayersSettings.knownOnlyNameplates = true
+nativeNameplates.nameplateShowFriendlyPlayers = "0"
+settingsWindow.Tabs[3]:OnClick()
+launcher:OnClick()
+assert(settingsWindow.selectedTab == 3, "raising an already open window should retain its tab")
+settingsPanel.Tabs[3]:OnClick()
+CheckDefaultTab(4, "open Settings when friendly player nameplates are off")
+assert(setupCard:IsShown() and setupApplyButton:IsShown())
+nativeNameplates.nameplateShowFriendlyPlayers = "1"
+nativeNameplates.nameplateShowAll = "0"
+CheckDefaultTab(4, "open Settings when Always Show Nameplates is off")
+nativeNameplates.nameplateShowAll = "1"
+nativeNameplates.nameplateShowFriendlyNpcs = "0"
+CheckDefaultTab(1, "open Player Lists when the missing NPC setting is unused")
+KnownPlayersSettings.filterNPCNameplates = true
+CheckDefaultTab(4, "open Settings when the enabled NPC filter needs friendly NPC nameplates")
+nativeNameplates.nameplateShowFriendlyNpcs = "1"
+CheckDefaultTab(1, "open Player Lists when Nameplate setup only has informational notes")
+KnownPlayersSettings.knownOnlyNameplates = false
+CheckDefaultTab(4, "open Settings when player nameplate filtering is disabled")

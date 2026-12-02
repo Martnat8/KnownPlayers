@@ -53,6 +53,10 @@ KnownPlayersSettings.overheadNameCVarsBackup = {UnitNameFriendlyPlayerName = "1"
 local manual = assert(ns.CreateRestorePoint("manual", "Manual backup"))
 assert(manual.created == NOW and manual.sections.players.records[key].note == "Original note")
 assert(manual.sections.players.bnet["Example#0000"] and not manual.sections.settings.overheadNameCVarsBackup)
+local encounterID, encounter = next(record.encounters)
+assert(encounter.kind == "manual" and encounter.at == NOW - 10)
+assert(manual.sections.players.records[key].encounters[encounterID].kind == "manual")
+assert(manual.sections.players.records[key].encounterLastLogged.manual == NOW - 10)
 
 local settingsOnly = assert(ns.ReadBackup(assert(ns.ExportBackup({settings = true}))))
 assert(settingsOnly.sections.settings.showMinimapButton == false)
@@ -77,6 +81,11 @@ assert(legacy.sections.settings.showMinimapButton == false)
 local export = assert(ns.ExportBackup({settings = true, players = true, npcs = true}))
 local portable = assert(ns.ReadBackup("\n" .. export .. "\n"))
 assert(portable.sections.players.records[key].favorite and not portable.sections.players.bnet)
+assert(portable.sections.players.records[key].encounters[encounterID].at == NOW - 10)
+assert(portable.sections.players.records[key].encounterLastLogged.manual == NOW - 10)
+local staged = {[key] = {guid = guid, categories = {manual = true}, encounters = {[encounterID] = encounter}}}
+assert(ns.MergeBackupPlayers(staged, portable.sections.players.records) == 0)
+assert(next(staged[key].encounters) == encounterID and next(staged[key].encounters, encounterID) == nil)
 assert(portable.sections.players.records[key].guildMemberships["42"].firstSeen == NOW - 5)
 assert(portable.sections.npcs.overrides["42"].mode == "show")
 assert(ns.DescribeBackup(portable, {players = true, npcs = true}) == "1 player record, 1 saved NPC, 1 NPC override")
@@ -128,12 +137,15 @@ local applied, skipped = ns.ApplyBackup(portable, {players = true, npcs = true},
 assert(applied and skipped == 0)
 local merged = ns.FindDirectRecord(renamed, guid)
 assert(merged.note == "Current note" and merged.tags == "Guild, Trader" and merged.favorite)
+assert(merged.encounters[encounterID].kind == "manual")
 assert(ns.PlayerHasCategory(merged, "manual") and ns.PlayerHasCategory(merged, "trade") and ns.PlayerHasCategory(merged, "guild"))
 assert(KnownPlayersDB.npcs["42"].firstSeen == NOW - 100 and KnownPlayersDB.npcOverrides["42"].mode == "hide")
 assert(KnownPlayersDB.players[key] == nil and KnownPlayersDB.players[renamed] == merged)
 
 assert(ns.ApplyBackup(manual, {players = true}, "replace", true))
 assert(KnownPlayersDB.players[key].note == "Original note" and KnownPlayersDB.players[renamed] == nil)
+assert(KnownPlayersDB.players[key].encounters[encounterID].at == NOW - 10)
+assert(KnownPlayersDB.players[key].encounterLastLogged.manual == NOW - 10)
 assert(KnownPlayersDB.bnetCharacters["Example#0000"])
 assert(KnownPlayersDB.npcOverrides["42"].mode == "hide")
 assert(ns.GetRestorePoint("automatic").sections.players.records[renamed].note == "Current note")
@@ -433,19 +445,27 @@ assert(ns.ApplyBackup(renamedListBackup, {settings = true}, "merge", false))
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags")
 local olderSettings = {version = 1, created = NOW, sections = {settings = {showMinimapButton = false}}}
 KnownPlayersSettings.chatBadgesClickable = false
-KnownPlayersSettings.showGuildLocationMinimap = true
+KnownPlayersSettings.mapLocationCategories = {trade = true, guild = false}
 KnownPlayersSettings.showGuildLocationWorldMap = true
+KnownPlayersSettings.mapSightingSeconds = 900
 KnownPlayersSettings.minionHealthBarMode, KnownPlayersSettings.totemHealthBarMode = "never", "always"
 KnownPlayersSettings.showMinionName = false
 assert(ns.ApplyBackup(olderSettings, {settings = true}, "merge", false))
 assert(KnownPlayersSettings.chatBadgesClickable == false)
-assert(KnownPlayersSettings.showGuildLocationMinimap and KnownPlayersSettings.showGuildLocationWorldMap)
+assert(KnownPlayersSettings.showGuildLocationWorldMap and KnownPlayersSettings.mapLocationCategories.trade
+    and KnownPlayersSettings.mapLocationCategories.guild == false)
+assert(KnownPlayersSettings.mapSightingSeconds == 900)
 local locationsBackup = assert(ns.ReadBackup(assert(ns.ExportBackup({settings = true}))))
-assert(locationsBackup.sections.settings.showGuildLocationMinimap == true)
+assert(locationsBackup.sections.settings.mapLocationCategories.trade == true
+    and locationsBackup.sections.settings.mapLocationCategories.guild == false)
 assert(locationsBackup.sections.settings.showGuildLocationWorldMap == true)
-locationsBackup.sections.settings.showGuildLocationMinimap = false
+assert(locationsBackup.sections.settings.mapSightingSeconds == 900)
+locationsBackup.sections.settings.mapLocationCategories = {target = true, manual = false}
+locationsBackup.sections.settings.mapSightingSeconds = 300
 assert(ns.ApplyBackup(locationsBackup, {settings = true}, "replace", false))
-assert(KnownPlayersSettings.showGuildLocationMinimap == false and KnownPlayersSettings.showGuildLocationWorldMap)
+assert(KnownPlayersSettings.showGuildLocationWorldMap and KnownPlayersSettings.mapLocationCategories.target
+    and KnownPlayersSettings.mapLocationCategories.manual == false and KnownPlayersSettings.mapLocationCategories.trade == nil)
+assert(KnownPlayersSettings.mapSightingSeconds == 300)
 assert(KnownPlayersSettings.minionHealthBarMode == "never" and KnownPlayersSettings.totemHealthBarMode == "always")
 assert(KnownPlayersSettings.showMinionName == false and KnownPlayersSettings.showTotemName == true)
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags" and ns.PlayerHasCategory(ns.GetPlayer(avoidedKey), "avoid"))

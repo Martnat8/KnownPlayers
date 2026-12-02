@@ -558,4 +558,61 @@ state:Fire("PLAYER_TARGET_CHANGED")
 assert(ns.CountPlayers() == 2 and ns.GetPlayer("Test-Visitor").displayName == "Test Visitor")
 assert(ns.FindDirectRecord("Test") == nil and ns.FindDirectRecord("Test Member") == remembered)
 
+local function CountEncounters(record, kind)
+    local count = 0
+    for _, entry in pairs(record.encounters or {}) do
+        if not kind or entry.kind == kind then count = count + 1 end
+    end
+    return count
+end
+assert(CountEncounters(remembered, "manual") == 1 and CountEncounters(remembered, "target") == 0)
+assert(CountEncounters(remembered, "whisper") == 1 and CountEncounters(remembered, "guild") == 0)
+surname = "Member"
+ns.GetLocalZone = function() return "Synthetic Zone" end
+state:Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+state:Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+assert(CountEncounters(remembered, "sighting") == 1)
+time = function() return NOW + 60 end
+state:Fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+state:Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+assert(CountEncounters(remembered, "sighting") == 1 and remembered.lastSightingAt == NOW + 60
+    and not KnownPlayersSettings.showGuildLocationWorldMap)
+ns.RecordPlayerEncounter(remembered, "raid", NOW)
+ns.RecordPlayerEncounter(remembered, "raid", NOW + 60)
+assert(CountEncounters(remembered, "raid") == 1)
+ns.RecordPlayerEncounter(remembered, "whisper", NOW + 60)
+assert(CountEncounters(remembered, "whisper") == 1)
+local groupSize = 2
+GetNumGroupMembers = function() return groupSize end
+IsInRaid = function() return false end
+KnownPlayersSettings.trackGroup.party = true
+state:Fire("GROUP_ROSTER_UPDATE")
+state:Fire("GROUP_ROSTER_UPDATE")
+assert(CountEncounters(remembered, "party") == 1)
+groupSize = 0
+state:Fire("GROUP_ROSTER_UPDATE")
+groupSize = 2
+state:Fire("GROUP_ROSTER_UPDATE")
+assert(CountEncounters(remembered, "party") == 2)
+KnownPlayersSettings.trackTrades = true
+state:Fire("TRADE_SHOW")
+state:Fire("TRADE_SHOW")
+assert(CountEncounters(remembered, "trade") == 2, "distinct encounters in the same second must be retained")
+for index = 1, ns.MaxPlayerEncounters do ns.RecordPlayerEncounter(remembered, "trade", NOW + 60 + index) end
+assert(CountEncounters(remembered) == ns.MaxPlayerEncounters and CountEncounters(remembered, "trade") == ns.MaxPlayerEncounters)
+ns.RecordPlayerEncounter(remembered, "sighting", NOW + 86400 - 1)
+assert(CountEncounters(remembered, "sighting") == 0, "Evicting the log line should not end its cooldown")
+ns.RecordPlayerEncounter(remembered, "sighting", NOW + 86400)
+assert(CountEncounters(remembered, "sighting") == 1 and remembered.lastSightingAt == NOW + 86400)
+local legacy = {encounters = {older = {kind = "sighting", at = NOW}}}
+ns.RecordPlayerEncounter(legacy, "sighting", NOW + 1)
+assert(CountEncounters(legacy, "sighting") == 1 and legacy.lastSightingAt == NOW + 1)
+time = function() return NOW end
+local undoKey = "Synthetic-Undo"
+local undoPlayer = ns.RememberPlayer(undoKey, "manual", NOW)
+ns.RecordPlayerEncounter(undoPlayer, "sighting", NOW, "Synthetic Zone")
+assert(ns.RemovePlayerCategory(undoKey, "manual", true) and not ns.GetPlayer(undoKey))
+assert(ns.UndoLastRemoval() and CountEncounters(ns.GetPlayer(undoKey)) == 2)
+assert(ns.GetPlayer(undoKey).encounterLastLogged.sighting == NOW and ns.GetPlayer(undoKey).lastSightingAt == NOW)
+
 io.write("Persistence, guild, identity, menu, and Battle.net checks passed.\n")

@@ -1,4 +1,5 @@
 -- Exercise list opening and Escape through the same frame scripts WoW calls.
+time, date = os.time, os.date
 local named, edits, labels, buttons, frames = {}, {}, {}, {}, {}
 local dropdowns = {}
 local function Noop() end
@@ -53,6 +54,7 @@ function frameMethods:EnableMouseWheel() end
 function frameMethods:SetPoint(...) self.point = {...} end
 function frameMethods:ClearAllPoints() self.point = nil end
 function frameMethods:SetTexture(texture) self.texturePath = texture end
+function frameMethods:SetVertexColor(...) self.color = {...} end
 function frameMethods:SetChecked(checked) self.checked = checked end
 function frameMethods:GetChecked() return self.checked end
 function frameMethods:SetSelectionText(callback) self.selectionText = callback end
@@ -69,7 +71,8 @@ end
 function frameMethods:CreateTexture() return CreateFrame("Texture") end
 
 function CreateFrame(kind, name, parent, template)
-    local frame = setmetatable({shown = true, scripts = {}, events = {}, parent = parent}, {__index = frameMethods})
+    local frame = setmetatable({shown = true, scripts = {}, events = {}, parent = parent, template = template},
+        {__index = frameMethods})
     frames[#frames + 1] = frame
     if name then named[name] = frame end
     if kind == "EditBox" then edits[#edits + 1] = frame end
@@ -153,7 +156,6 @@ escapeFrame:Hide()
 assert(not parent:IsShown() and not escapeFrame:IsShown())
 
 -- Exercise the backup window's confirmation buttons and status through its frame scripts.
-time, date = os.time, os.date
 KnownPlayersDB = {players = {}, npcs = {["42"] = {name = "Synthetic NPC"}}, npcOverrides = {}}
 KnownPlayersSettings = {trackBattleNetAssociations = false}
 for _, module in ipairs({"Backups", "BackupWindow"}) do
@@ -242,9 +244,24 @@ ns.OpenPlayerHistory = openHistory
 allPlayers:Hide()
 
 local historyRecord = KnownPlayersDB.players[firstKey]
+historyRecord.note = "Existing personal note"
+ns.RecordPlayerEncounter(historyRecord, "sighting", time(), "Synthetic Zone")
+historyRecord.encounters.oldTarget = {kind = "target", at = time()}
 ns.OpenPlayerHistory(firstKey)
 local editor = assert(named.KnownPlayersPlayerHistoryWindow)
+assert(HasLabel("Encounter log") and HasLabel("Seen nearby  ·  Synthetic Zone"))
+assert(not HasLabel("  ·  Target"), "Target entries from earlier builds should stay hidden")
+local logPanel
+for _, frame in ipairs(frames) do
+    if frame.template == "InsetFrameTemplate" and frame.parent == editor then logPanel = frame end
+end
+assert(logPanel and logPanel:IsVisible(), "Encounter history should have a bordered panel")
+ns.RecordPlayerEncounter(historyRecord, "trade", time())
+assert(HasLabel("  ·  Trade"))
+Click("Show note")
+assert(not logPanel:IsShown())
 local note = edits[#edits - 1]
+assert(note:GetText() == "Existing personal note")
 note:SetText("Synthetic draft")
 KnownPlayersDB.players[firstKey] = nil
 Click("Save")
@@ -364,6 +381,37 @@ dot.scripts.OnEnter(dot)
 assert(GameTooltip.text == "Online status unknown\nLast seen 3m ago\n" .. date("%x %X", encounter)
     and tracked.categoryLastSeen.party == encounter)
 
+local savedTime = time
+local presenceTime = time()
+time = function() return presenceTime end
+local expiryHandler
+C_Timer = {After = function(delay, callback)
+    assert(delay == 1800 - 180 or delay == 1800)
+    expiryHandler = callback
+end}
+ns.RecordPlayerEncounter(tracked, "whisper", presenceTime)
+assert(dot.color == "Gray", "a recent whisper supplies no local sighting")
+local seenAt = presenceTime - 180
+ns.RecordPlayerEncounter(tracked, "sighting", seenAt, "Synthetic Zone")
+assert(dot.color == "Blue" and dot.texture.color[2] == 0.77 and dot.texture.color[3] == 1)
+assert(GameTooltip.text == "Seen within the last 30 minutes\nLast seen 3m ago\n" .. date("%x %X", seenAt))
+seenAt = presenceTime
+ns.RecordPlayerEncounter(tracked, "sighting", seenAt, "Synthetic Zone")
+assert(dot.lastSighting == seenAt and GameTooltip.text == "Seen within the last 30 minutes\nLast seen 0m ago\n" .. date("%x %X", seenAt))
+friends[1].guid = targetGUID
+presenceEvents.scripts.OnEvent(presenceEvents, "FRIENDLIST_UPDATE")
+assert(dot.color == "Red", "explicit offline status takes priority over a sighting")
+friends[1].connected = true
+presenceEvents.scripts.OnEvent(presenceEvents, "FRIENDLIST_UPDATE")
+assert(dot.color == "Green")
+friends[1].guid = "Player-1-00000004"
+presenceEvents.scripts.OnEvent(presenceEvents, "FRIENDLIST_UPDATE")
+assert(dot.color == "Blue")
+presenceTime = seenAt + 1800
+expiryHandler()
+assert(dot.color == "Gray" and GameTooltip.text == "Online status unknown\nLast seen 30m ago\n" .. date("%x %X", seenAt))
+C_Timer = nil
+
 UnitFullName = function() return "Fixture", "Presence" end
 UnitGUID = function() return targetGUID end
 local groupOnline = true
@@ -430,6 +478,7 @@ gameAccount.characterName, gameAccount.playerGuid, gameAccount.isInCurrentRegion
 presenceEvents.scripts.OnEvent(presenceEvents, "BN_FRIEND_INFO_CHANGED")
 assert(dot.online == nil)
 WOW_PROJECT_ID, BNConnected, BNGetNumFriends, C_BattleNet = nil, nil, nil, nil
+time = savedTime
 dot.scripts.OnLeave(dot)
 GameTooltip = nil
 allPlayers:Hide()
@@ -573,7 +622,7 @@ ns.RefreshPlayerListWindows = refreshLists
 KnownPlayersSettings.nameplateColorOrder = {"avoid"}
 KnownPlayersSettings.trackAvoid = true
 
--- Build the actual Player Nameplates page without constructing the other tabs.
+-- Build the actual Player Lists page without constructing the other tabs.
 local function Upvalue(callback, name)
     local index = 1
     while true do
@@ -587,7 +636,7 @@ local tabs = Upvalue(ns.CreateSettingsPanel, "CreateSettingsTabs")
 local pages = Upvalue(tabs, "SETTINGS_PAGES")
 local buildPlayerPage
 for _, page in ipairs(pages) do
-    if page.title == "Player Nameplates" then buildPlayerPage = page.build; break end
+    if page.title == "Player Lists" then buildPlayerPage = page.build; break end
 end
 assert(buildPlayerPage)(CreateFrame("Frame"))
 local avoidCheckbox = Button("Avoid")

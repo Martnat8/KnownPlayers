@@ -47,6 +47,23 @@ local function InteractionAge(stamp)
     return FormatKnownDuration(stamp) .. " ago"
 end
 
+local RECENT_SIGHTING_SECONDS = 30 * 60
+local function LatestSighting(record, now)
+    local stamp = record.lastSightingAt
+    local latest = type(stamp) == "number" and stamp <= now and stamp or nil
+    for _, kind in ipairs({"target", "trade"}) do
+        local stamp = ns.PlayerHasCategory(record, kind) and ns.PlayerCategoryTime(record, kind, "lastSeen")
+        if type(stamp) == "number" and stamp <= now and (not latest or stamp > latest) then latest = stamp end
+    end
+    for _, encounter in pairs(record.encounters or {}) do
+        if (encounter.kind == "sighting" or (encounter.kind == "manual" and encounter.zone))
+            and encounter.at <= now and (not latest or encounter.at > latest) then
+            latest = encounter.at
+        end
+    end
+    return latest
+end
+
 local windows = {}
 local RefreshAllWindows
 local playerPresence
@@ -161,8 +178,9 @@ local function ShowPresenceTooltip(dot)
         local record = entry.appearance
         local lastSeen
         if entry.linkedPlayerKey then lastSeen = record.lastObserved or record.firstObserved
-        else lastSeen = LatestInteraction(record, true) end
-        dot.tooltip = "Online status unknown\n"
+        else lastSeen = dot.lastSighting or LatestInteraction(record, true) end
+        local status = dot.sightingDeadline and "Seen within the last 30 minutes" or "Online status unknown"
+        dot.tooltip = status .. "\n"
             .. (type(lastSeen) == "number" and "Last seen " .. InteractionAge(lastSeen) or "Last seen unknown")
         if type(lastSeen) == "number" then
             local ok, timestamp = pcall(date, "%x %X", lastSeen)
@@ -189,16 +207,39 @@ end
 
 local function UpdatePresenceDot(row)
     local dot = row.presenceDot
-    dot.online = playerPresence(row.contactEntry)
-    local color = dot.online == nil and "Gray" or (dot.online and "Green" or "Red")
-    dot.texture:SetTexture("Interface\\COMMON\\Indicator-" .. color)
+    local entry = row.contactEntry
+    dot.online = playerPresence(entry)
+    local now = time()
+    dot.lastSighting = dot.online == nil and not entry.linkedPlayerKey and LatestSighting(entry.appearance, now) or nil
+    local deadline = dot.lastSighting and dot.lastSighting + RECENT_SIGHTING_SECONDS
+    local recent = deadline and now < deadline
+    deadline = recent and deadline or nil
+    if dot.sightingDeadline ~= deadline then
+        dot.sightingDeadline = deadline
+        if deadline and C_Timer and type(C_Timer.After) == "function" then
+            C_Timer.After(deadline - now, function()
+                if dot.sightingDeadline ~= deadline or not row:IsVisible() then return end
+                dot.sightingDeadline = nil
+                UpdatePresenceDot(row)
+            end)
+        end
+    end
+    local color = dot.online == nil and (recent and "Blue" or "Gray") or (dot.online and "Green" or "Red")
+    if dot.color ~= color then
+        dot.color = color
+        local texture = recent and "Green" or color
+        dot.texture:SetTexture("Interface\\COMMON\\Indicator-" .. texture)
+        dot.texture:SetDesaturated(not not recent)
+        if recent then dot.texture:SetVertexColor(0.36, 0.77, 1)
+        else dot.texture:SetVertexColor(1, 1, 1) end
+    end
     if GameTooltip and GameTooltip:IsOwned(dot) then ShowPresenceTooltip(dot) end
 end
 
 local function TrackPresenceRows(frame, rows)
-    frame.RefreshPresence = function()
+    frame.RefreshPresence = function(record)
         for _, row in ipairs(rows) do
-            if row:IsShown() then UpdatePresenceDot(row) end
+            if row:IsShown() and (not record or row.contactEntry.appearance == record) then UpdatePresenceDot(row) end
         end
     end
 end
@@ -645,17 +686,41 @@ local function CreatePlayerHistoryWindow()
 
     local noteLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     noteLabel:SetPoint("TOPLEFT", reasons, "BOTTOMLEFT", 0, -16)
-    noteLabel:SetText("Personal note (saved locally)")
+    local logPanel = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+    logPanel:SetPoint("TOPLEFT", noteLabel, "BOTTOMLEFT", 4, -7)
+    logPanel:SetSize(450, 115)
+    local logScroll = CreateFrame("ScrollFrame", nil, logPanel, "UIPanelScrollFrameTemplate")
+    logScroll:SetPoint("TOPLEFT", logPanel, "TOPLEFT", 5, -5)
+    logScroll:SetPoint("BOTTOMRIGHT", logPanel, "BOTTOMRIGHT", -24, 5)
+    local logContent = CreateFrame("Frame", nil, logScroll)
+    logContent:SetSize(421, 1)
+    logScroll:SetScrollChild(logContent)
+    local log = logContent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    log:SetPoint("TOPLEFT", 4, -4)
+    log:SetWidth(413)
+    log:SetJustifyH("LEFT")
+
     local noteScroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelInputScrollFrameTemplate")
-    noteScroll:SetPoint("TOPLEFT", noteLabel, "BOTTOMLEFT", 4, -7)
-    noteScroll:SetSize(450, 69)
+    noteScroll:SetAllPoints(logPanel)
     noteScroll.hideCharCount = true
     local note = noteScroll.EditBox
     note:SetWidth(445)
     note:SetScript("OnEscapePressed", ns.EscapeFromEditBox)
 
+    local switch = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    switch:SetPoint("TOPRIGHT", logPanel, "TOPRIGHT", 0, 24)
+    switch:SetSize(82, 22)
+    local function ShowNote(show)
+        logPanel:SetShown(not show)
+        noteScroll:SetShown(show)
+        noteLabel:SetText(show and "Personal note (saved locally)" or "Encounter log")
+        switch:SetText(show and "Show log" or "Show note")
+        if not show then note:ClearFocus() end
+    end
+    switch:SetScript("OnClick", function() ShowNote(not noteScroll:IsShown()) end)
+
     local tagsLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    tagsLabel:SetPoint("TOPLEFT", noteScroll, "BOTTOMLEFT", -4, -16)
+    tagsLabel:SetPoint("TOPLEFT", logPanel, "BOTTOMLEFT", -4, -16)
     tagsLabel:SetText("Searchable tags (separate with commas)")
     local tags = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
     tags:SetPoint("TOPLEFT", tagsLabel, "BOTTOMLEFT", 4, -7)
@@ -695,6 +760,28 @@ local function CreatePlayerHistoryWindow()
         tags:ClearFocus()
     end)
 
+    function frame.RefreshEncounterLog(player)
+        if player and (not frame:IsShown() or player ~= record or ns.GetPlayer(key) ~= record) then return end
+        local entries, history = {}, {}
+        for id, entry in pairs(record.encounters or {}) do
+            if entry.kind ~= "target" then entries[#entries + 1] = {id = id, entry = entry} end
+        end
+        table.sort(entries, function(a, b)
+            if a.entry.at ~= b.entry.at then return a.entry.at > b.entry.at end
+            return a.id > b.id
+        end)
+        for _, row in ipairs(entries) do
+            local entry = row.entry
+            local label = entry.kind == "sighting" and "Seen nearby" or ns.GetPlayerCategoryLabel(entry.kind)
+            local ok, stamp = pcall(date, "%Y-%m-%d %H:%M:%S", entry.at)
+            history[#history + 1] = (ok and stamp or "Unknown time") .. "  ·  " .. label
+                .. (entry.zone and ("  ·  " .. entry.zone) or "")
+        end
+        log:SetText(#history > 0 and table.concat(history, "\n") or "No encounters logged yet.")
+        logContent:SetHeight(log:GetStringHeight() + 8)
+        if logScroll.UpdateScrollChildRect then logScroll:UpdateScrollChildRect() end
+    end
+
     function frame.RefreshHistory()
         local history = {}
         for _, category in ipairs(CATEGORIES) do
@@ -704,7 +791,8 @@ local function CreatePlayerHistoryWindow()
             end
         end
         reasons:SetText(table.concat(history, "\n"))
-        frame:SetHeight(math.max(478, 380 + reasons:GetStringHeight()))
+        frame.RefreshEncounterLog()
+        frame:SetHeight(math.max(478, 415 + reasons:GetStringHeight()))
     end
 
     function frame.Open(playerKey, player, settingsPage)
@@ -716,6 +804,8 @@ local function CreatePlayerHistoryWindow()
             .. "    Class: " .. AppearanceText(ns.SafeString(record.class) or classLabel or "Unknown", classAtlas))
         frame.RefreshHistory()
         saveStatus:SetText("")
+        ShowNote(false)
+        logScroll:SetVerticalScroll(0)
         noteScroll:SetVerticalScroll(0)
         note:SetText(ns.SafeString(record.note) or "")
         note:SetCursorPosition(0)
@@ -728,6 +818,15 @@ local function CreatePlayerHistoryWindow()
 end
 
 local historyWindow
+function ns.RefreshPlayerEncounterLog(record, kind)
+    if historyWindow then historyWindow.RefreshEncounterLog(record) end
+    if kind == "sighting" or kind == "target" or kind == "trade" or kind == "manual" then
+        for _, frame in pairs(windows) do
+            if frame.RefreshPresence and frame:IsVisible() then frame.RefreshPresence(record) end
+        end
+    end
+end
+
 function ns.OpenPlayerHistory(key, unit, settingsPage)
     local record = ns.GetPlayer(key)
     if not ns.HasPlayerCategory(record) then return end

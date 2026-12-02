@@ -110,11 +110,17 @@ local function SummonHealthMode(value)
     return HealthMode(value)
 end
 
+local function LocationMemory(value)
+    if not ns.IsLocationMemoryDuration(value) then Invalid() end
+    return value
+end
+
 local function Settings(value)
     local fields = {
         categoryRetention = function(durations) return Map(durations, Name, Duration, 64) end,
         trackGroup = Flags, showMinimapButton = Boolean,
-        showGuildLocationMinimap = Boolean, showGuildLocationWorldMap = Boolean,
+        showGuildLocationWorldMap = Boolean, mapLocationCategories = Flags,
+        mapSightingSeconds = LocationMemory,
         knownOnlyNameplates = Boolean, filterNPCNameplates = Boolean,
         nameplatesClickable = Boolean, chatBadgesClickable = Boolean,
         nameDisplayMode = NameMode, npcNameDisplayMode = NameMode,
@@ -144,11 +150,25 @@ local function Player(value, localBackup)
     local membershipLimit = not localBackup and 200 or nil
     local note = localBackup and LocalNote or Note
     local function TimeMap(value) return Map(value, Name, Stamp, mapLimit) end
+    local function Encounters(value)
+        return Map(value, Name, function(entry)
+            local copy = Fields(entry, {kind = Name, at = Stamp, zone = Name})
+            if not copy.at or not ns.IsPlayerEncounterKind(copy.kind) then Invalid() end
+            return copy
+        end, ns.MaxPlayerEncounters)
+    end
+    local function EncounterTimes(value)
+        return Map(value, function(kind)
+            if not ns.PlayerEncounterHasCooldown(Name(kind)) then Invalid() end
+            return kind
+        end, Stamp, 64)
+    end
     local player = Fields(value, {
         displayName = Name, surname = Name, realm = Name, guid = Guid, class = Name, classToken = Name,
         race = Name, raceAtlas = Name, note = note, tags = note, favorite = Boolean,
         categories = function(categories) return Map(categories, Name, Boolean, mapLimit) end,
         lastSeen = Stamp, categoryFirstSeen = TimeMap, categoryLastSeen = TimeMap,
+        encounters = Encounters, encounterLastLogged = EncounterTimes, lastSightingAt = Stamp,
         guildMemberships = function(memberships) return Map(memberships, Name, Membership, membershipLimit) end,
         preservedGuildDetails = Boolean,
     })
@@ -468,7 +488,7 @@ function ns.ApplyBackup(snapshot, selection, mode, localBackup)
             plan.settings.chatBadgesClickable = KnownPlayersSettings.chatBadgesClickable
         end
         for _, key in ipairs({"minionHealthBarMode", "totemHealthBarMode", "showMinionName", "showTotemName",
-            "showGuildLocationMinimap", "showGuildLocationWorldMap"}) do
+            "showGuildLocationWorldMap", "mapLocationCategories", "mapSightingSeconds"}) do
             if plan.settings[key] == nil then plan.settings[key] = KnownPlayersSettings[key] end
         end
     end

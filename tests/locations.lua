@@ -101,13 +101,15 @@ local function Region()
         SetAtlas = function(self, atlas) self.atlas = atlas end,
         SetColorTexture = function(self, ...) self.color = {...} end,
         SetVertexColor = function(self, ...) self.color = {...} end,
-        SetPoint = function() end,
+        SetPoint = function(self, point, anchor, _, x, y)
+            self.point, self.anchor, self.x, self.y = point, anchor, x, y
+        end,
         GetFont = function() return "Synthetic Font" end,
         SetFont = function(self, _, _, outline) self.outline = outline end,
         SetTextColor = function(self, ...) self.color = {...} end,
         SetShadowColor = function() end,
         SetRotation = function() end,
-        SetSize = function() end,
+        SetSize = function(self, width, height) self.width, self.height = width, height end,
         SetText = function(self, value) self.text = value end,
     }
 end
@@ -229,16 +231,16 @@ local function GetStitchedPin(zone)
     end
 end
 assert(loadfile("KnownPlayers/Safety.lua"))("KnownPlayers", ns)
+assert(loadfile("KnownPlayers/Categories.lua"))("KnownPlayers", ns)
 assert(loadfile("KnownPlayers/Locations.lua"))("KnownPlayers", ns)
 
-local badge
-ns.RefreshGuildMinimapCount = function() badge = ns.GetGuildmatesInLocalZone() end
 KnownPlayersSettings, KnownPlayersDB = {}, {}
 Fire("PLAYER_LOGIN")
 assert(rosterReads == 0 and not next(KnownPlayersDB))
-KnownPlayersSettings.showGuildLocationMinimap = true
+KnownPlayersSettings.showGuildLocationWorldMap = true
 ns.RefreshGuildLocations()
-assert(badge == 2 and rosterReads == 1 and rosterRequests == 1)
+assert(added == 0, "world map must be ready before registering the provider")
+assert(rosterReads == 1 and rosterRequests == 1)
 Fire("GUILD_ROSTER_UPDATE", true)
 assert(rosterRequests == 1, "a response must not immediately request an additional roster")
 now = 11
@@ -247,9 +249,6 @@ assert(rosterRequests == 2, "an eligible update refreshes the independent roster
 now, KnownPlayersSettings.trackGuild = 22, true
 Fire("GUILD_ROSTER_UPDATE", true)
 assert(rosterRequests == 2, "locations must not duplicate the history roster request")
-KnownPlayersSettings.showGuildLocationWorldMap = true
-ns.RefreshGuildLocations()
-assert(added == 0, "world map must be ready before registering the provider")
 WorldMapFrame = worldMap
 Fire("ADDON_LOADED", "Blizzard_WorldMap")
 local zonePin = pins[localZone]
@@ -257,18 +256,20 @@ assert(added == 1 and zonePin.countLabel.text == 2)
 assert(#zonePin.regions == 13, "the marker should have one backing and a dashed ring")
 local backing = zonePin.regions[1]
 assert(backing.atlas == "WhiteCircle-RaidBlips" and backing.color[4] > 0.9)
+assert(backing.width == 31 and backing.height == 31 and backing.point == "CENTER" and backing.anchor == zonePin)
 for index = 2, #zonePin.regions do
     local dash = zonePin.regions[index]
     assert(dash.color[2] > dash.color[1] and dash.color[2] > dash.color[3])
 end
 local label = zonePin.countLabel
 assert(label.outline == "OUTLINE" and label.color[1] == 1 and label.color[2] == 1 and label.color[3] == 1)
+assert(label.point == "CENTER" and label.anchor == zonePin and label.x == 1 and label.y == 1)
 assert(zonePin.x == 0.25 and zonePin.y == 0.5)
 assert(not pins["Synthetic Zone B"] and not pins["Synthetic Ambiguous"] and not pins["Synthetic Broken"])
 zonePin:OnMouseEnter()
-assert(GameTooltip.shown and GameTooltip.title == localZone)
-assert(GameTooltip.lines[2] == "Alpha Fixture" and GameTooltip.lines[3] == "Zeta Fixture"
-    and GameTooltip.lines[4] == "KnownPlayers · Guild roster")
+assert(GameTooltip.shown and GameTooltip.title == "KnownPlayers in " .. localZone)
+assert(GameTooltip.lines[1] == "Guild list"
+    and GameTooltip.lines[2] == "Alpha Fixture" and GameTooltip.lines[3] == "Zeta Fixture" and #GameTooltip.lines == 3)
 local tooltipOwners = GameTooltip.ownerChanges
 Fire("GUILD_ROSTER_UPDATE", false)
 assert(pins[localZone] == zonePin and acquired == 1, "an unchanged roster must leave a hovered pin in place")
@@ -280,7 +281,8 @@ assert(zonePin.level == "PIN_FRAME_LEVEL_AREA_POI", "zone pins must draw above m
 roster[3].presence = online.Offline
 Fire("GUILD_ROSTER_UPDATE", false)
 assert(pins[localZone] == zonePin and zonePin.countLabel.text == 1 and acquired == 1)
-assert(GameTooltip.shown and GameTooltip:IsOwned(zonePin) and GameTooltip.lines[1] == "1 guildmate reported in this zone")
+assert(GameTooltip.shown and GameTooltip:IsOwned(zonePin) and GameTooltip.lines[1] == "Guild list"
+    and GameTooltip.lines[2] == "Zeta Fixture")
 roster[1].presence, roster[2].presence = online.Offline, online.Offline
 Fire("GUILD_ROSTER_UPDATE", false)
 assert(not pins[localZone] and not GameTooltip.shown, "an empty zone must release its pin and tooltip")
@@ -424,20 +426,19 @@ MapWiseAPI, C_Timer, worldMap.visible = nil, nil, true
 worldMap.provider:RefreshAllData()
 assert(pins[zoneA] and not next(stitchedPins))
 
-localZone = "Synthetic Zone B"
-Fire("ZONE_CHANGED_NEW_AREA")
-assert(badge == 1)
+worldMap.id = 5
+worldMap.provider:OnMapChanged()
+assert(pins[zoneB] and pins[zoneB].countLabel.text == 1)
 roster[9].presence = online.Offline
 Fire("CLUB_MEMBER_PRESENCE_UPDATED", guildID, 9)
-assert(badge == 0)
+assert(not pins[zoneB])
 KnownPlayersSettings.showGuildLocationWorldMap = false
 ns.RefreshGuildLocations()
 assert(not next(pins) and added == 1)
 guildID = nil
 Fire("PLAYER_GUILD_UPDATE", "player")
-localZone = "Synthetic Zone A"
-Fire("ZONE_CHANGED_NEW_AREA")
-assert(badge == nil and not next(KnownPlayersDB))
+worldMap.id = 4
+assert(not next(KnownPlayersDB))
 
 -- The native guild roster can be ready while the Communities API is unavailable.
 guildID, C_Club = 10, nil
@@ -460,9 +461,9 @@ function GetGuildRosterInfo(index) return unpack(nativeRoster[index], 1, 17) end
 KnownPlayersSettings.showGuildLocationWorldMap = true
 ns.RefreshGuildLocations()
 local nativePin = assert(pins[localZone], "draw the zone when only the regular guild roster has locations")
-assert(badge == 1 and nativePin.countLabel.text == 1 and nativePin.x == 0.5 and nativePin.y == 0.5)
+assert(nativePin.countLabel.text == 1 and nativePin.x == 0.5 and nativePin.y == 0.5)
 nativePin:OnMouseEnter()
-assert(GameTooltip.lines[2] == "Native Fixture" and GameTooltip.lines[3] == "KnownPlayers · Guild roster")
+assert(GameTooltip.lines[1] == "Guild list" and GameTooltip.lines[2] == "Native Fixture")
 local requestsBeforeOpen = rosterRequests
 worldMap.provider:OnShow()
 assert(rosterRequests == requestsBeforeOpen + 1, "opening the map requests the current roster")
@@ -470,16 +471,110 @@ worldMap.provider:OnShow()
 assert(rosterRequests == requestsBeforeOpen + 1, "reopening must honor the roster request throttle")
 nativeRoster[2][9], nativeRoster[3][9] = false, false
 Fire("GUILD_ROSTER_UPDATE", false)
-assert(not pins[localZone] and badge == 0 and not next(KnownPlayersDB))
+assert(not pins[localZone] and not next(KnownPlayersDB))
 for index = 13, 1, -1 do
     nativeRoster[#nativeRoster + 1] = RosterRow("Player-Test-Large-" .. index,
         localZone, true, false, ("Fixture %02d"):format(index))
 end
 nativeRoster[#nativeRoster + 1] = RosterRow("Player-Test-Hidden-Name", localZone, true, false, inaccessible)
 Fire("GUILD_ROSTER_UPDATE", false)
-assert(badge == 14 and pins[localZone].countLabel.text == 14)
+assert(pins[localZone].countLabel.text == 14)
 pins[localZone]:OnMouseEnter()
-assert(GameTooltip.lines[2] == "Fixture 01" and GameTooltip.lines[13] == "Fixture 12"
-    and GameTooltip.lines[14] == "1 more" and GameTooltip.lines[15] == "1 roster name unavailable"
-    and GameTooltip.lines[16] == "KnownPlayers · Guild roster")
-print("Guild location counts, stale roster cleanup, and map placement checks passed.")
+assert(GameTooltip.lines[2] == "Fixture 01" and GameTooltip.lines[14] == "Fixture 13"
+    and GameTooltip.lines[15] == "1 roster name unavailable" and #GameTooltip.lines == 15)
+
+local nearbyGUID = "Player-Test-Large-1"
+local localGUID = "Player-Test-Local-Sighting"
+local records = {
+    [nearbyGUID] = {guid = nearbyGUID, categories = {manual = true, guild = true}},
+    [localGUID] = {guid = localGUID, categories = {manual = true}},
+}
+local units = {player = "Player-Test-Self", nameplate1 = nearbyGUID, nameplate2 = localGUID, nameplate3 = "Player-Test-Unknown"}
+local unitNames = {nameplate1 = "Fixture One", nameplate2 = "Local Fixture", nameplate3 = "Unknown Fixture"}
+function UnitGUID(unit) return units[unit] end
+ns.FindDirectKeyByGUID = function(guid) return records[guid] and guid end
+ns.FindDirectKeyByName = function() end
+ns.GetPlayer = function(key) return records[key] end
+ns.HasPlayerCategory = function(record) return next(record.categories) ~= nil end
+ns.PlayerHasCategory = function(record, category) return record.categories[category] == true end
+ns.CategoryTrackingEnabled = function() return false end
+ns.GetPlayerCategoryLabel = function(category) return category == "guild" and "Guild" end
+ns.PlayerKeyFromUnit = function(unit) return unit, unitNames[unit] end
+local visiblePlates = {}
+C_NamePlate = {GetNamePlates = function() return visiblePlates end}
+local sightingTick
+C_Timer = {NewTicker = function(interval, refresh)
+    assert(interval == 2)
+    sightingTick = {refresh = refresh, Cancel = function(self) self.cancelled = true end}
+    return sightingTick
+end}
+KnownPlayersSettings.nameplateColorOrder = {"manual", "guild"}
+ns.RefreshGuildLocations()
+Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+Fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+Fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
+assert(pins[localZone].countLabel.text == 15, "merge sightings and roster members by GUID")
+local recent = "  |cffc8c8c8<1 min ago|r"
+assert(GameTooltip.lines[1] == "Manually remembered list"
+    and GameTooltip.lines[2] == "Fixture One" .. recent and GameTooltip.lines[3] == "Local Fixture" .. recent
+    and GameTooltip.lines[4] == "Guild list" and #GameTooltip.lines == 17,
+    "show each named character under their highest-priority category")
+KnownPlayersSettings.mapLocationCategories = {manual = false}
+ns.RefreshZoneMap()
+assert(pins[localZone].countLabel.text == 14 and GameTooltip.lines[1] == "Guild list"
+    and GameTooltip.lines[15] == "1 roster name unavailable" and #GameTooltip.lines == 15,
+    "use the next checked list and drop players with no checked list from the count")
+KnownPlayersSettings.mapLocationCategories = {guild = false}
+ns.RefreshZoneMap()
+assert(pins[localZone].countLabel.text == 2 and GameTooltip.lines[1] == "Manually remembered list"
+    and #GameTooltip.lines == 3, "exclude unchecked guild rows, including reports with no visible name")
+KnownPlayersSettings.mapLocationCategories = {manual = false, guild = false}
+ns.RefreshZoneMap()
+assert(not pins[localZone] and not GameTooltip.shown, "remove the bubble when no checked category has players")
+KnownPlayersSettings.mapLocationCategories = {}
+KnownPlayersSettings.nameplateColorOrder = {"guild", "manual"}
+ns.RefreshZoneMap()
+pins[localZone]:OnMouseEnter()
+assert(GameTooltip.lines[1] == "Guild list" and GameTooltip.lines[16] == "Manually remembered list"
+    and GameTooltip.lines[17] == "Local Fixture" .. recent)
+KnownPlayersSettings.mapSightingSeconds = 900
+now = now + 300
+sightingTick.refresh()
+assert(GameTooltip.lines[17] == "Local Fixture  |cffc8c8c85 min ago|r"
+    and pins[localZone].countLabel.text == 15, "update the hovered tooltip and honor the longer memory")
+guildID = nil
+Fire("PLAYER_GUILD_UPDATE", "player")
+assert(pins[localZone].countLabel.text == 2, "draw nearby KnownPlayers without a guild")
+KnownPlayersSettings.mapSightingSeconds = 30
+ns.RefreshGuildLocations()
+assert(not pins[localZone], "shortening map memory immediately expires sightings outside the new setting")
+visiblePlates = {{unitToken = "nameplate2"}}
+sightingTick.refresh()
+assert(pins[localZone].countLabel.text == 1, "renew sightings of players still nearby")
+records[localGUID].categories = {target = true}
+KnownPlayersSettings.nameplateColorOrder = {"guild", "manual", "target"}
+ns.RefreshZoneMap()
+assert(not pins[localZone], "a target-only sighting is hidden by default")
+KnownPlayersSettings.mapLocationCategories.target = true
+ns.RefreshZoneMap()
+assert(pins[localZone].countLabel.text == 1, "a player appears when their only list is checked")
+KnownPlayersSettings.nameplateColorOrder = {"yell", "generalChat", "tradeChat", "guild", "manual", "target"}
+for _, category in ipairs({"yell", "generalChat", "tradeChat"}) do
+    KnownPlayersSettings.mapLocationCategories[category] = true
+    records[localGUID].categories = {[category] = true}
+    ns.RefreshZoneMap()
+    assert(not pins[localZone], "public-chat-only sightings stay off the map even with a legacy setting")
+end
+records[localGUID].categories.manual = true
+ns.RefreshZoneMap()
+pins[localZone]:OnMouseEnter()
+assert(pins[localZone].countLabel.text == 1 and GameTooltip.lines[1] == "Manually remembered list",
+    "show players with both kinds of membership under a supported list")
+visiblePlates = {}
+now = now + 30
+sightingTick.refresh()
+assert(not pins[localZone] and not next(KnownPlayersDB), "sightings must expire without writing history")
+KnownPlayersSettings.showGuildLocationWorldMap = false
+ns.RefreshGuildLocations()
+assert(sightingTick.cancelled)
+print("Guild reports, nearby sightings, tooltip order, and map placement checks passed.")

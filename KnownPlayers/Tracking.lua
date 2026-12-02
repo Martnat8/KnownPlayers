@@ -9,15 +9,18 @@ local function GetPlayerKey(unit)
     if key then return key, ns.SafePlayerGUID(ns.SafeUnitGUID(unit)) end
 end
 
-function ns.ScanGroupRoster()
+local currentGroup, currentGroupType = {}, nil
+function ns.ScanGroupRoster(logEncounters)
     local total = GetNumGroupMembers()
     if not total or total <= 1 then
+        if logEncounters then currentGroup, currentGroupType = {}, nil end
         return 0
     end
 
     local raid = IsInRaid()
     local category = raid and "raid" or "party"
     if not KnownPlayersSettings.trackGroup[category] then
+        if logEncounters then currentGroup, currentGroupType = {}, nil end
         return 0
     end
 
@@ -25,15 +28,24 @@ function ns.ScanGroupRoster()
     local finalIndex = raid and total or (total - 1)
     local updated = 0
     local now = time()
+    local members = logEncounters and {}
 
     for i = 1, finalIndex do
         local unit = prefix .. i
         local key, guid = GetPlayerKey(unit)
         if key then
-            ns.RememberPlayer(key, category, now, guid, nil, unit)
+            local record = ns.RememberPlayer(key, category, now, guid, nil, unit)
+            if members and record then
+                local identity = record.guid or key
+                if not members[identity] and (currentGroupType ~= category or not currentGroup[identity]) then
+                    ns.RecordPlayerEncounter(record, category, now)
+                end
+                members[identity] = true
+            end
             updated = updated + 1
         end
     end
+    if members then currentGroup, currentGroupType = members, category end
 
     return updated
 end
@@ -44,7 +56,29 @@ rosterFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 rosterFrame:SetScript("OnEvent", function()
     -- The database is initialized during ADDON_LOADED.
     if KnownPlayersDB and KnownPlayersSettings and KnownPlayersSettings.trackGroup then
-        ns.ScanGroupRoster()
+        ns.ScanGroupRoster(true)
+    end
+end)
+
+local visiblePlayers = {}
+local sightingFrame = CreateFrame("Frame")
+sightingFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+sightingFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+sightingFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+sightingFrame:SetScript("OnEvent", function(_, event, unit)
+    if event == "PLAYER_ENTERING_WORLD" then visiblePlayers = {}; return end
+    unit = ns.SafeString(unit)
+    if not unit or not KnownPlayersDB then return end
+    if event == "NAME_PLATE_UNIT_REMOVED" then visiblePlayers[unit] = nil; return end
+    local key, guid = GetPlayerKey(unit)
+    if not guid then return end
+    for _, activeGUID in pairs(visiblePlayers) do
+        if activeGUID == guid then visiblePlayers[unit] = guid; return end
+    end
+    visiblePlayers[unit] = guid
+    local record = ns.FindDirectRecord(key, guid)
+    if ns.HasPlayerCategory(record) then
+        ns.RecordPlayerEncounter(record, "sighting", time(), ns.GetLocalZone and ns.GetLocalZone())
     end
 end)
 

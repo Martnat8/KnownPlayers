@@ -34,7 +34,7 @@ function ns.GetLocalLocation()
     return location
 end
 
-local guildZones
+local guildZones, mapZones
 local function Read(getter, ...)
     if type(getter) ~= "function" then return end
     local ok, value = pcall(getter, ...)
@@ -56,21 +56,19 @@ local function RecordGuildMember(members, guid, zone, name)
     end
 end
 
-local function AddGuildmate(zones, zone, name)
+local function AddGuildmate(zones, zone, name, id, guid)
     local group = zones[zone]
     if not group then
-        group = {count = 0, names = {}}
+        group = {members = {}}
         zones[zone] = group
     end
-    group.count = group.count + 1
-    if name then group.names[#group.names + 1] = name end
+    group.members[#group.members + 1] = {name = name, id = id, guid = guid}
 end
 
 local function GroupGuildMembers(zones, members)
-    for _, member in pairs(members) do
-        if member then AddGuildmate(zones, member.zone, member.name) end
+    for guid, member in pairs(members) do
+        if member then AddGuildmate(zones, member.zone, member.name, guid, guid) end
     end
-    for _, group in pairs(zones) do table.sort(group.names) end
     return zones
 end
 
@@ -125,7 +123,7 @@ local function ReadClubZones(guild)
                         RecordGuildMember(members, guid, zone, name)
                     else
                         -- The opaque member ID identifies this row in the current guild.
-                        AddGuildmate(zones, zone, name)
+                        AddGuildmate(zones, zone, name, "club:" .. id)
                     end
                 end
             end
@@ -134,11 +132,164 @@ local function ReadClubZones(guild)
     return GroupGuildMembers(zones, members)
 end
 
-function ns.GetGuildmatesInLocalZone()
+local sightings, sightingTicker = {}, nil
+
+local function SightingAge(now, seenAt)
+    if not (now and seenAt) then return "" end
+    local minutes = math.floor(math.max(0, now - seenAt) / 60)
+    local age = minutes > 0 and (minutes .. " min ago") or "<1 min ago"
+    return "  |cffc8c8c8" .. age .. "|r"
+end
+
+local function ActiveSighting(now, sighting)
+    return not now or now - sighting.seenAt < ns.GetLocationMemory()
+end
+
+local function SavedKey(name, guid)
+    if not ns.FindDirectKeyByGUID then return end
+    return ns.FindDirectKeyByGUID(guid) or ns.FindDirectKeyByName(name, guid)
+end
+
+function ns.GetMapLocationCategoryOrder()
+    local order = {}
+    for _, category in ipairs(KnownPlayersSettings.nameplateColorOrder or {"guild"}) do
+        if not ns.IsPublicChatCategory(category) then order[#order + 1] = category end
+    end
+    return order
+end
+
+function ns.IsMapLocationCategoryEnabled(category)
+    local categories = KnownPlayersSettings.mapLocationCategories
+    local enabled = categories and categories[category]
+    if enabled ~= nil then return enabled end
+    return category ~= "whisper" and category ~= "trade" and category ~= "target"
+end
+
+local function MapLocationGroups()
+    local zones = {}
+    local nearby, nearbyByKey = {}, {}
+    local order = {}
+    for _, category in ipairs(ns.GetMapLocationCategoryOrder()) do
+        if ns.IsMapLocationCategoryEnabled(category) then order[#order + 1] = category end
+    end
+    if #order == 0 then return zones end
+    local now = Read(GetTime)
+    local function Add(zone, id, name, key, guild, associated, seenAt)
+        local group = zones[zone]
+        if not group then
+            group = {count = 0, members = {}}
+            zones[zone] = group
+        end
+        local member = group.members[id]
+        if not member then
+            member = {}
+            group.members[id] = member
+        end
+        member.name = member.name or name
+        member.key = member.key or key
+        member.guild = member.guild or guild
+        member.associated = member.associated or associated
+        member.seenAt = member.seenAt or seenAt
+    end
+    for guid, sighting in pairs(sightings) do
+        local key = SavedKey(sighting.key, guid)
+        local record = key and ns.GetPlayer(key)
+        local associated = ns.CategoryTrackingEnabled("associated") and ns.IsAssociatedCharacter(sighting.key, guid)
+        if ActiveSighting(now, sighting) and ((record and ns.HasPlayerCategory(record)) or associated) then
+            nearby[guid] = sighting
+            if key then
+                if nearbyByKey[key] == nil then nearbyByKey[key] = guid
+                elseif nearbyByKey[key] ~= guid then nearbyByKey[key] = false end
+            end
+            Add(sighting.zone, guid, sighting.name, key, false, associated, sighting.seenAt)
+        end
+    end
+    for zone, group in pairs(guildZones or {}) do
+        for _, member in ipairs(group.members) do
+            local key = SavedKey(member.name, member.guid)
+            local record = key and ns.GetPlayer(key)
+            local guid = member.guid or (record and ns.SafePlayerGUID(record.guid)) or (key and nearbyByKey[key])
+            local sighting = guid and nearby[guid]
+            Add(sighting and sighting.zone or zone, guid or member.id, sighting and sighting.name or member.name, key, true, false)
+        end
+    end
+    for zone, group in pairs(zones) do
+        local lists, lines, unnamed = {}, {}, 0
+        for _, member in pairs(group.members) do
+            local record = member.key and ns.GetPlayer(member.key)
+            if member.name then
+                for _, category in ipairs(order) do
+                    if (category == "guild" and member.guild) or (category == "associated" and member.associated)
+                        or (record and ns.PlayerHasCategory(record, category)) then
+                        local list = lists[category] or {}
+                        list[#list + 1] = member.name .. SightingAge(now, member.seenAt)
+                        lists[category] = list
+                        group.count = group.count + 1
+                        break
+                    end
+                end
+            else
+                unnamed = unnamed + 1
+            end
+        end
+        for _, category in ipairs(order) do
+            local list = lists[category]
+            if list or (category == "guild" and unnamed > 0) then
+                local label = category == "manual" and "Manually remembered"
+                    or (ns.GetPlayerCategoryLabel and ns.GetPlayerCategoryLabel(category)) or "Guild"
+                lines[#lines + 1] = {text = label .. " list", header = true}
+                if list then
+                    table.sort(list)
+                    for _, name in ipairs(list) do lines[#lines + 1] = {text = name} end
+                end
+                if category == "guild" and unnamed > 0 then
+                    group.count = group.count + unnamed
+                    lines[#lines + 1] = {text = ("%d roster name%s unavailable"):format(unnamed,
+                        unnamed == 1 and "" or "s")}
+                end
+            end
+        end
+        if group.count == 0 then
+            zones[zone] = nil
+        else
+            group.lines, group.members = lines, nil
+        end
+    end
+    return zones
+end
+
+local function ObserveUnit(unit, zone, selfGUID, now)
+    unit = ns.SafeString(unit)
+    local guid = unit and ns.SafePlayerGUID(ns.SafeUnitGUID(unit))
+    if not guid or guid == selfGUID then return end
+    local nameKey, displayName = ns.PlayerKeyFromUnit(unit)
+    local key = SavedKey(nameKey, guid)
+    local record = key and ns.GetPlayer(key)
+    local associated = ns.CategoryTrackingEnabled("associated") and ns.IsAssociatedCharacter(nameKey, guid)
+    local name = displayName or (record and ns.GetDisplayName(key, record))
+    if name and ((record and ns.HasPlayerCategory(record)) or associated) then
+        sightings[guid] = {zone = zone, name = name, key = nameKey, seenAt = now}
+        return true
+    end
+end
+
+local function ScanSightings()
+    if not KnownPlayersDB then return end
+    local now = Read(GetTime)
+    if not now then return end
+    for guid, sighting in pairs(sightings) do
+        if not ActiveSighting(now, sighting) then sightings[guid] = nil end
+    end
+    if Read(IsInInstance) == true then return end
     local zone = ns.GetLocalZone()
-    if zone and guildZones then
-        local group = guildZones[zone]
-        return group and group.count or 0
+    local plates = C_NamePlate and Read(C_NamePlate.GetNamePlates)
+    if not zone or type(plates) ~= "table" then return end
+    local selfGUID = ns.SafePlayerGUID(ns.SafeUnitGUID("player"))
+    if not selfGUID then return end
+    for _, plate in ipairs(plates) do
+        if ns.IsAccessibleValue(plate) and type(plate) == "table" and Read(plate.IsForbidden, plate) ~= true then
+            ObserveUnit(plate.unitToken, zone, selfGUID, now)
+        end
     end
 end
 
@@ -200,7 +351,8 @@ function GuildZoneMarkerMixin:CreateArtwork()
     self:SetSize(36, 36)
     local backing = self:CreateTexture(nil, "ARTWORK")
     backing:SetAtlas("WhiteCircle-RaidBlips")
-    backing:SetAllPoints(self)
+    backing:SetSize(31, 31)
+    backing:SetPoint("CENTER", self, "CENTER")
     backing:SetVertexColor(0.055, 0.12, 0.11, 0.98)
     for i = 0, 11 do
         local angle = i * math.pi / 6
@@ -214,15 +366,14 @@ function GuildZoneMarkerMixin:CreateArtwork()
     local font = self.countLabel:GetFont()
     if font then self.countLabel:SetFont(font, 15, "OUTLINE") end
     self.countLabel:SetTextColor(1, 1, 1)
-    self.countLabel:SetPoint("CENTER")
+    self.countLabel:SetPoint("CENTER", self, "CENTER", 1, 1)
     self.countLabel:SetShadowColor(0, 0, 0, 0)
 end
 
-local tooltipNameLimit = 12
 local function SameTooltipMembers(previous, group)
-    if not previous or previous.count ~= group.count or #previous.names ~= #group.names then return false end
-    for index = 1, math.min(tooltipNameLimit, #group.names) do
-        if previous.names[index] ~= group.names[index] then return false end
+    if not previous or #previous.lines ~= #group.lines then return false end
+    for index, line in ipairs(group.lines) do
+        if previous.lines[index].text ~= line.text then return false end
     end
     return true
 end
@@ -241,18 +392,11 @@ function GuildZoneMarkerMixin:OnMouseEnter()
     local group = self.members
     if not GameTooltip or not self.zone or not group then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(self.zone)
-    GameTooltip:AddLine(("%d guildmate%s reported in this zone"):format(group.count, group.count == 1 and "" or "s"))
-    local shown = math.min(tooltipNameLimit, #group.names)
-    for index = 1, shown do GameTooltip:AddLine(group.names[index], 1, 1, 1) end
-    if #group.names > shown then
-        GameTooltip:AddLine(("%d more"):format(#group.names - shown), 0.82, 0.82, 0.82)
+    GameTooltip:SetText("KnownPlayers in " .. self.zone)
+    for _, line in ipairs(group.lines) do
+        if line.header then GameTooltip:AddLine(line.text, 1, 0.82, 0)
+        else GameTooltip:AddLine(line.text, 1, 1, 1) end
     end
-    local unnamed = group.count - #group.names
-    if unnamed > 0 then
-        GameTooltip:AddLine(("%d roster name%s unavailable"):format(unnamed, unnamed == 1 and "" or "s"), 0.82, 0.82, 0.82)
-    end
-    GameTooltip:AddLine("KnownPlayers · Guild roster", 0.82, 0.82, 0.82)
     GameTooltip:Show()
 end
 
@@ -464,7 +608,7 @@ local function GetGuildMapProvider()
                 api.RegisterCallback(self, "OpenMap_ViewChanged", "RefreshAllData")
             end
         end
-        if not enabled or not currentMap:IsShown() or not guildZones or not next(guildZones) then
+        if not enabled or not currentMap:IsShown() or not mapZones or not next(mapZones) then
             UpdateMapWiseWatcher(false)
             self:RemoveAllData()
             return
@@ -487,7 +631,7 @@ local function GetGuildMapProvider()
         if not mapID then return end
         local ids = ZoneIDs(mapID)
         local shown = {}
-        for zone, group in pairs(guildZones) do
+        for zone, group in pairs(mapZones) do
             local id = ids[zone]
             if id then
                 local x, y
@@ -545,14 +689,30 @@ local function RequestGuildZones(guild, force)
     if type(C_GuildInfo) == "table" then Read(C_GuildInfo.GuildRoster) end
 end
 
+function ns.RefreshZoneMap()
+    local enabled = KnownPlayersSettings and KnownPlayersSettings.showGuildLocationWorldMap
+    mapZones = enabled and MapLocationGroups() or nil
+    local provider = guildMapProvider or (enabled and GetGuildMapProvider())
+    if provider then provider:RefreshAllData() end
+end
+
+local function UpdateVisibleZoneMap()
+    if guildMapProvider and guildMapProvider:GetMap():IsShown() then ns.RefreshZoneMap() end
+end
+
+local function RefreshSightings()
+    local hadSightings = next(sightings)
+    ScanSightings()
+    if hadSightings or next(sightings) then UpdateVisibleZoneMap() end
+end
+
 function ns.RefreshGuildLocations(canRequestRoster, mapOpened)
     local settings = KnownPlayersSettings
-    local minimap = settings and settings.showGuildLocationMinimap
     local worldMap = settings and settings.showGuildLocationWorldMap
     -- The provider can attach on the first opening after Blizzard loads the map.
     mapOpened = mapOpened or (worldMap and not guildMapProvider and WorldMapFrame
         and Read(WorldMapFrame.IsShown, WorldMapFrame) == true)
-    local inGuild = (minimap or worldMap) and Read(IsInGuild) == true
+    local inGuild = worldMap and Read(IsInGuild) == true
     local club = inGuild and type(C_Club) == "table" and Read(C_Club.GetGuildClubId)
     if not IsID(club) then club = nil end
     if not inGuild then
@@ -562,28 +722,37 @@ function ns.RefreshGuildLocations(canRequestRoster, mapOpened)
         RequestGuildZones(club or true, mapOpened or canRequestRoster)
     end
     guildZones = inGuild and (ReadRosterZones() or ReadClubZones(club)) or nil
-    if ns.RefreshGuildMinimapCount then ns.RefreshGuildMinimapCount() end
-    local provider = guildMapProvider or (worldMap and GetGuildMapProvider())
-    if provider then provider:RefreshAllData() end
+    if worldMap and C_NamePlate and type(C_NamePlate.GetNamePlates) == "function" then
+        if not sightingTicker and C_Timer and type(C_Timer.NewTicker) == "function" then
+            sightingTicker = C_Timer.NewTicker(2, RefreshSightings)
+        end
+        ScanSightings()
+    elseif not worldMap then
+        if sightingTicker then sightingTicker:Cancel() end
+        sightingTicker, sightings = nil, {}
+    end
+    ns.RefreshZoneMap()
 end
 
 local guildEvents = CreateFrame("Frame")
 for _, event in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE",
     "INITIAL_CLUBS_LOADED", "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED", "CLUB_MEMBER_UPDATED", "CLUB_MEMBERS_UPDATED",
-    "CLUB_MEMBER_PRESENCE_UPDATED", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "ADDON_LOADED"}) do
+    "CLUB_MEMBER_PRESENCE_UPDATED", "NAME_PLATE_UNIT_ADDED", "ADDON_LOADED"}) do
     guildEvents:RegisterEvent(event)
 end
 local scheduled, canRequestRoster
 guildEvents:SetScript("OnEvent", function(_, event, argument)
+    if event == "NAME_PLATE_UNIT_ADDED" then
+        if not KnownPlayersDB or not KnownPlayersSettings or not KnownPlayersSettings.showGuildLocationWorldMap
+            or Read(IsInInstance) == true then return end
+        local zone, now, selfGUID = ns.GetLocalZone(), Read(GetTime), ns.SafePlayerGUID(ns.SafeUnitGUID("player"))
+        if zone and now and selfGUID and ObserveUnit(argument, zone, selfGUID, now) then UpdateVisibleZoneMap() end
+        return
+    end
     if event == "ADDON_LOADED" and argument ~= "Blizzard_WorldMap"
         and argument ~= "OpenMap" and argument ~= "MapWise" then return end
     if event == "PLAYER_GUILD_UPDATE" and ns.SafeString(argument) ~= "player" then return end
-    if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "ZONE_CHANGED_NEW_AREA" then
-        if ns.RefreshGuildMinimapCount then ns.RefreshGuildMinimapCount() end
-        return
-    end
-    if not KnownPlayersSettings
-        or not (KnownPlayersSettings.showGuildLocationMinimap or KnownPlayersSettings.showGuildLocationWorldMap) then return end
+    if not KnownPlayersSettings or not KnownPlayersSettings.showGuildLocationWorldMap then return end
     if event:match("^CLUB_MEMBER") and (not ns.IsAccessibleValue(argument) or type(C_Club) ~= "table"
         or argument ~= Read(C_Club.GetGuildClubId)) then return end
     if event == "GUILD_ROSTER_UPDATE" and ns.IsAccessibleValue(argument) and argument == true then

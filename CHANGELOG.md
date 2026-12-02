@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+- Add nearby KnownPlayers sightings to world-map zone counts and group tooltip names by Player Nameplates category order.
+- Show each player under their highest-priority map tooltip category, display sighting ages, and make map memory configurable in Locations.
+- Add a timestamped encounter log to Player History and keep personal notes accessible from the same window.
+- Remove the dash before sighting ages in map tooltips.
+- Order the tabs as Player Lists, NPC Lists, Appearance, and Settings. Open Settings if player nameplate filtering is off or Nameplate setup has a WoW setting to enable. Otherwise, open Player Lists.
+- Move player location controls to Settings, clarify the world-map bubble toggle, and fit the dark backing inside the dashed ring.
+- Rename the Player Lists buttons to List and show a blue dot for sightings within 30 minutes when online status is unknown.
+- Highlight the Player Lists row being dragged and brighten the blue recent-sighting dot.
+- Keep the Settings actions at the bottom of the scrollable page and extend the map bubble backing to the dashed ring’s outer edge.
+- Use vertical double arrows for list reordering and remove the Saved players column header.
+- Fit the standalone settings window to each tab, with scrolling beyond 75% of the screen height.
+- Give the encounter log a bordered panel and improve the centering of map bubble counts.
+- Title map tooltips “KnownPlayers in [zone]” and shorten the category headings.
+- Log each encounter type at most once per player every 24 hours, with party and trade exempt, and omit Target from the encounter log.
+- Keep the player and NPC nameplate filtering controls visible above the scrolling Settings content.
+- Add per-list controls for world-map bubbles. Exclude Yells, General Chat, and Trade Chat, and default Whisper, Trade, and Target to off. Remove the guildmate count from the minimap button.
+
 ## [0.5.3b17] - 2026-12-01
 
 - Show your current zone, subzone, and available map coordinates in the minimap button tooltip.

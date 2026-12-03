@@ -407,6 +407,24 @@ assert(dragGlow:IsShown())
 dragHandle:OnHide()
 assert(not dragGlow:IsShown() and not priorityBody.OnUpdate, "Hiding the handle should cancel the drag")
 
+local npcPriorityBody, npcHandle, npcGlow
+for _, label in ipairs(fontStrings) do
+    if label:GetText() == "Show category" then npcPriorityBody = label.parent end
+end
+assert(npcPriorityBody)
+for _, frame in ipairs(frames) do
+    if frame.parent and frame.parent.parent == npcPriorityBody and frame.OnDragStart then npcHandle = frame end
+end
+for _, texture in ipairs(textures) do
+    if texture.parent == npcPriorityBody and texture.layer == "BACKGROUND" then npcGlow = texture end
+end
+assert(npcHandle and npcGlow and not npcGlow:IsShown())
+function npcPriorityBody.parent:GetEffectiveScale() return nil end
+npcHandle:OnDragStart()
+assert(npcGlow:IsShown() and npcGlow.allPointsTarget == npcHandle.parent)
+npcHandle:OnDragStop()
+assert(not npcGlow:IsShown())
+
 assert(backupsButton and backupsButton.parent == homeContent and backupsButton.topLeftTarget == locationsSection
     and backupsButton.topLeftPoint == "BOTTOMLEFT" and backupsButton.topOffset < 0)
 assert(resetButton and resetButton.parent == homeContent and resetButton.topLeftTarget == backupsButton
@@ -591,7 +609,7 @@ zone, subzone, mapX = "Next Zone", "Next Subzone", 0.25
 local reads = positionReads
 launcher:OnEnter()
 assert(tooltipLines[1] == "Next Zone · Next Subzone"
-    and tooltipLines[2] == "Map coordinates 25.0%, 50.0%"
+    and tooltipLines[2] == "Map coordinates 25.0, 50.0"
     and tooltipLines[3] == "Click to open the KnownPlayers window." and positionReads == reads + 1)
 local restricted = {}
 canaccessvalue = function(value) return value ~= restricted end

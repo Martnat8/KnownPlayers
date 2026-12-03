@@ -44,8 +44,8 @@ SETTINGS
   available zones. Each encounter type logs once per player every 24 hours,
   with party and trade exempt. Targeting is omitted from the log.
   Use Show note to edit the personal note, then click Save
-  to save notes and comma-separated tags. Most recent first sorts by the
-  latest recorded activity.
+  to save notes and comma-separated tags. Player lists open sorted by Known
+  for, newest first. Most recent first sorts by the latest recorded activity.
 - NPC Lists: check the QuestieDB connection, choose service categories and
   their priority, and manage remembered NPCs and their retention. NPCs are remembered using the portrait's
   right-click menu or /kp npctoggle while targeting a creature. Pin an NPC in

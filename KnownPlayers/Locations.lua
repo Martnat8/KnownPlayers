@@ -165,6 +165,26 @@ function ns.IsMapLocationCategoryEnabled(category)
     return category ~= "whisper" and category ~= "trade" and category ~= "target"
 end
 
+local function GroupNameKey(name)
+    local key = ns.NormalizePlayerKey(name) or ns.NormalizeForeverPlayerName(name) or ns.SafeString(name)
+    return key and key:lower()
+end
+
+local function CurrentGroupMembers()
+    local guids, names = {}, {}
+    local total = Read(GetNumGroupMembers)
+    if type(total) ~= "number" or total <= 1 then return guids, names end
+    local raid = Read(IsInRaid) == true
+    for index = 1, raid and total or total - 1 do
+        local unit = (raid and "raid" or "party") .. index
+        local guid = ns.SafePlayerGUID(ns.SafeUnitGUID(unit))
+        local name = GroupNameKey(ns.PlayerKeyFromUnit(unit))
+        if guid then guids[guid] = true end
+        if name then names[name] = true end
+    end
+    return guids, names
+end
+
 local function MapLocationGroups()
     local zones = {}
     local nearby, nearbyByKey = {}, {}
@@ -174,7 +194,8 @@ local function MapLocationGroups()
     end
     if #order == 0 then return zones end
     local now = Read(GetTime)
-    local function Add(zone, id, name, key, guild, associated, seenAt)
+    local groupGUIDs, groupNames = CurrentGroupMembers()
+    local function Add(zone, id, name, key, guild, associated, seenAt, contactKey)
         local group = zones[zone]
         if not group then
             group = {count = 0, members = {}}
@@ -186,6 +207,7 @@ local function MapLocationGroups()
             group.members[id] = member
         end
         member.name = member.name or name
+        member.contactKey = member.contactKey or contactKey
         member.key = member.key or key
         member.guild = member.guild or guild
         member.associated = member.associated or associated
@@ -195,13 +217,14 @@ local function MapLocationGroups()
         local key = SavedKey(sighting.key, guid)
         local record = key and ns.GetPlayer(key)
         local associated = ns.CategoryTrackingEnabled("associated") and ns.IsAssociatedCharacter(sighting.key, guid)
-        if ActiveSighting(now, sighting) and ((record and ns.HasPlayerCategory(record)) or associated) then
+        if not groupGUIDs[guid] and ActiveSighting(now, sighting)
+            and ((record and ns.HasPlayerCategory(record)) or associated) then
             nearby[guid] = sighting
             if key then
                 if nearbyByKey[key] == nil then nearbyByKey[key] = guid
                 elseif nearbyByKey[key] ~= guid then nearbyByKey[key] = false end
             end
-            Add(sighting.zone, guid, sighting.name, key, false, associated, sighting.seenAt)
+            Add(sighting.zone, guid, sighting.name, key, false, associated, sighting.seenAt, sighting.key)
         end
     end
     for zone, group in pairs(guildZones or {}) do
@@ -209,20 +232,28 @@ local function MapLocationGroups()
             local key = SavedKey(member.name, member.guid)
             local record = key and ns.GetPlayer(key)
             local guid = member.guid or (record and ns.SafePlayerGUID(record.guid)) or (key and nearbyByKey[key])
-            local sighting = guid and nearby[guid]
-            Add(sighting and sighting.zone or zone, guid or member.id, sighting and sighting.name or member.name, key, true, false)
+            local inGroup = (guid and groupGUIDs[guid]) or (not guid and groupNames[GroupNameKey(member.name)])
+            if not inGroup then
+                local sighting = guid and nearby[guid]
+                Add(sighting and sighting.zone or zone, guid or member.id, sighting and sighting.name or member.name,
+                    key, true, false, nil, sighting and sighting.key or member.name)
+            end
         end
     end
     for zone, group in pairs(zones) do
         local lists, lines, unnamed = {}, {}, 0
-        for _, member in pairs(group.members) do
+        for id, member in pairs(group.members) do
             local record = member.key and ns.GetPlayer(member.key)
             if member.name then
                 for _, category in ipairs(order) do
                     if (category == "guild" and member.guild) or (category == "associated" and member.associated)
                         or (record and ns.PlayerHasCategory(record, category)) then
                         local list = lists[category] or {}
-                        list[#list + 1] = member.name .. SightingAge(now, member.seenAt)
+                        list[#list + 1] = {
+                            id = id, name = member.name, key = member.contactKey or member.name,
+                            text = member.name .. SightingAge(now, member.seenAt),
+                            historyKey = member.key, historyRecord = record,
+                        }
                         lists[category] = list
                         group.count = group.count + 1
                         break
@@ -239,8 +270,11 @@ local function MapLocationGroups()
                     or (ns.GetPlayerCategoryLabel and ns.GetPlayerCategoryLabel(category)) or "Guild"
                 lines[#lines + 1] = {text = label .. " list", header = true}
                 if list then
-                    table.sort(list)
-                    for _, name in ipairs(list) do lines[#lines + 1] = {text = name} end
+                    table.sort(list, function(a, b)
+                        if a.text ~= b.text then return a.text < b.text end
+                        return a.id < b.id
+                    end)
+                    for _, line in ipairs(list) do lines[#lines + 1] = line end
                 end
                 if category == "guild" and unnamed > 0 then
                     group.count = group.count + unnamed
@@ -346,6 +380,156 @@ end
 local pinTemplate = "KnownPlayersGuildZonePinTemplate"
 KnownPlayersGuildZonePinMixin = {}
 
+local zoneRoster
+local emptyZoneLines = {{text = "No players currently shown in this zone."}}
+
+local function CreateZoneRoster()
+    local padding, scrollbarGutter, rowHeight, maxRows = 12, 16, 19, 13
+    local frame = CreateFrame("Frame", nil, WorldMapFrame, "BackdropTemplate")
+    frame:SetFrameStrata("TOOLTIP")
+    frame:SetClampedToScreen(true)
+    frame:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        edgeSize = 12,
+        insets = {left = 3, right = 3, top = 3, bottom = 3},
+    })
+    frame:SetBackdropColor(0.025, 0.035, 0.035, 0.97)
+    frame:SetBackdropBorderColor(0.60, 0.48, 0.27, 1)
+    frame:Hide()
+
+    local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    title:SetPoint("TOPLEFT", padding, -12)
+    title:SetPoint("TOPRIGHT", -padding, -12)
+    title:SetJustifyH("LEFT")
+    title:SetWordWrap(false)
+    local hint = frame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    hint:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    hint:SetTextColor(0.78, 0.78, 0.78)
+    local previewHint, pinnedHint = "Click to lock open.", "Right-click a player for actions."
+    hint:SetText(previewHint)
+    local hintWidth = hint:GetUnboundedStringWidth()
+    hint:SetText(pinnedHint)
+    hintWidth = math.max(hintWidth, hint:GetUnboundedStringWidth())
+
+    local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+    scroll.scrollBarHideable = true
+    scroll:SetPoint("TOPLEFT", padding, -44)
+    if scroll.ScrollBar then
+        scroll:HookScript("OnScrollRangeChanged", function(self)
+            if not frame.pinned then self.ScrollBar:Hide() end
+        end)
+    end
+    local content = CreateFrame("Frame", nil, scroll)
+    scroll:SetScrollChild(content)
+
+    local rows = {}
+    local function CreateRow(index)
+        local row = CreateFrame("Button", nil, content)
+        local y = -(index - 1) * rowHeight
+        row:SetPoint("TOPLEFT", 0, y)
+        row:SetPoint("TOPRIGHT", 0, y)
+        row:SetHeight(rowHeight)
+        row:RegisterForClicks("RightButtonUp")
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        row.label = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        row.label:SetAllPoints()
+        row.label:SetJustifyH("LEFT")
+        row.label:SetWordWrap(false)
+        row:SetScript("OnClick", function(self, button)
+            local line, zone = self.line, frame.zone
+            if not frame.pinned or button ~= "RightButton" or not line or not line.id then return end
+            local entry = {name = line.name, key = line.key, appearance = {}}
+            frame.contactMenu = ns.OpenPlayerContactMenu(self, entry, function()
+                local current = self.line
+                if frame.pinned and frame.zone == zone and current and current.id == line.id and current.key == line.key then
+                    return entry
+                end
+            end, function()
+                local current, key, record = self.line, line.historyKey, line.historyRecord
+                if key and record and current and current.historyKey == key and current.historyRecord == record
+                    and ns.GetPlayer(key) == record and ns.HasPlayerCategory(record) then
+                    return key
+                end
+            end)
+            frame.menuOwner = self
+        end)
+        return row
+    end
+
+    function frame:UpdateGroup(group, force)
+        if not force and self.group == group then return end
+        self.group = group
+        local lines = group and group.lines or emptyZoneLines
+        local textWidth = math.max(title:GetUnboundedStringWidth(), hintWidth)
+        for i, line in ipairs(lines) do
+            local row = rows[i] or CreateRow(i)
+            rows[i] = row
+            row.line = line
+            row.label:SetText(line.text)
+            textWidth = math.max(textWidth, row.label:GetUnboundedStringWidth())
+            if line.header then row.label:SetTextColor(1, 0.82, 0)
+            else row.label:SetTextColor(1, 1, 1) end
+            row:EnableMouse(self.pinned and line.id ~= nil)
+            row:Show()
+        end
+        for i = #lines + 1, #rows do
+            rows[i].line = nil
+            rows[i]:Hide()
+        end
+        local scrollable = #lines > maxRows
+        local rightInset = padding + (scrollable and scrollbarGutter or 0)
+        textWidth = math.ceil(textWidth)
+        self:SetWidth(textWidth + padding + rightInset)
+        scroll:SetPoint("BOTTOMRIGHT", -rightInset, 10)
+        content:SetWidth(textWidth)
+        content:SetHeight(#lines * rowHeight)
+        self:SetHeight(54 + math.min(#lines, maxRows) * rowHeight)
+        if scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
+        scroll:EnableMouse(self.pinned)
+        scroll:EnableMouseWheel(self.pinned and scrollable)
+        if scroll.ScrollBar then scroll.ScrollBar:SetShown(self.pinned and scrollable) end
+        if not scrollable then scroll:SetVerticalScroll(0) end
+    end
+
+    function frame:Open(pin, pinned)
+        -- Keep the existing screen anchor when the user pins the preview.
+        if self.pin ~= pin then
+            local x, y = Read(pin.GetRight, pin), Read(pin.GetTop, pin)
+            local pinScale = Read(pin.GetEffectiveScale, pin)
+            if x and y and pinScale then x, y = x * pinScale, y * pinScale
+            else x, y = GetCursorPosition() end
+            local scale = self:GetEffectiveScale()
+            self:ClearAllPoints()
+            self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale + 6, y / scale)
+        end
+        self.zone, self.pinned, self.pin = pin.zone, pinned, pin
+        title:SetText("KnownPlayers in " .. pin.zone)
+        hint:SetText(pinned and pinnedHint or previewHint)
+        self:EnableMouse(pinned)
+        self:UpdateGroup(pin.members, true)
+        scroll:SetVerticalScroll(0)
+        self:Show()
+        if pinned then self:RegisterEvent("GLOBAL_MOUSE_DOWN") end
+    end
+
+    frame:SetScript("OnEvent", function(self)
+        local menu = self.contactMenu
+        if self:IsMouseOver() or (menu and menu:IsShown() and menu:GetOwnerRegion() == self.menuOwner
+            and menu:IsMouseOver()) then return end
+        -- Let the marker handle its click on mouse-up before dismissing the roster.
+        local pin = self.pin
+        if pin and pin:IsVisible() and pin:IsMouseOver() then return end
+        self:Hide()
+    end)
+    frame:SetScript("OnHide", function(self)
+        self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+        self.zone, self.group, self.contactMenu, self.menuOwner = nil, nil, nil, nil
+        self.pinned, self.pin = nil, nil
+    end)
+    return frame
+end
+
 local GuildZoneMarkerMixin = {}
 function GuildZoneMarkerMixin:CreateArtwork()
     self:SetSize(36, 36)
@@ -370,42 +554,44 @@ function GuildZoneMarkerMixin:CreateArtwork()
     self.countLabel:SetShadowColor(0, 0, 0, 0)
 end
 
-local function SameTooltipMembers(previous, group)
-    if not previous or #previous.lines ~= #group.lines then return false end
-    for index, line in ipairs(group.lines) do
-        if previous.lines[index].text ~= line.text then return false end
-    end
-    return true
-end
-
 function GuildZoneMarkerMixin:SetZoneMembers(group)
     local previous = self.members
     if previous == group then return end
     self.members = group
     if not previous or previous.count ~= group.count then self.countLabel:SetText(group.count) end
-    if GameTooltip and GameTooltip:IsOwned(self) and not SameTooltipMembers(previous, group) then
-        self:OnMouseEnter()
+    if zoneRoster and zoneRoster.zone == self.zone then
+        if zoneRoster.pinned then zoneRoster.pin = self
+        elseif zoneRoster.pin == self then zoneRoster:UpdateGroup(group) end
     end
 end
 
 function GuildZoneMarkerMixin:OnMouseEnter()
-    local group = self.members
-    if not GameTooltip or not self.zone or not group then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText("KnownPlayers in " .. self.zone)
-    for _, line in ipairs(group.lines) do
-        if line.header then GameTooltip:AddLine(line.text, 1, 0.82, 0)
-        else GameTooltip:AddLine(line.text, 1, 1, 1) end
-    end
-    GameTooltip:Show()
+    if not self.zone or not self.members or (zoneRoster and zoneRoster.pinned) then return end
+    zoneRoster = zoneRoster or CreateZoneRoster()
+    zoneRoster:Open(self, false)
 end
 
 function GuildZoneMarkerMixin:OnMouseLeave()
-    if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    if zoneRoster and zoneRoster.pin == self and not zoneRoster.pinned then zoneRoster:Hide() end
+end
+
+function GuildZoneMarkerMixin:OnMouseClickAction(button)
+    if (button ~= "LeftButton" and button ~= "RightButton") or not self.zone or not self.members then return end
+    if zoneRoster and zoneRoster.pinned and zoneRoster.zone == self.zone then
+        zoneRoster:Hide()
+        return
+    end
+    zoneRoster = zoneRoster or CreateZoneRoster()
+    zoneRoster:Open(self, true)
+end
+
+function GuildZoneMarkerMixin:ShouldMouseButtonBePassthrough()
+    return false
 end
 
 function GuildZoneMarkerMixin:ClearZone()
     self:OnMouseLeave()
+    if zoneRoster and zoneRoster.pin == self then zoneRoster.pin = nil end
     self.zone, self.members = nil, nil
 end
 
@@ -570,9 +756,12 @@ local function GetGuildMapProvider()
             Mixin(pin, GuildZoneMarkerMixin)
             pin:CreateArtwork()
             pin:SetMouseMotionEnabled(true)
-            pin:SetMouseClickEnabled(false)
+            pin:SetMouseClickEnabled(true)
             pin:SetScript("OnEnter", pin.OnMouseEnter)
             pin:SetScript("OnLeave", pin.OnMouseLeave)
+            pin:SetScript("OnMouseUp", function(self, button, upInside)
+                if upInside then self:OnMouseClickAction(button) end
+            end)
         end
         pin.zone = zone
         return pin
@@ -675,6 +864,7 @@ local function GetGuildMapProvider()
     function provider:OnHide()
         UpdateMapWiseWatcher(false)
         self:RemoveAllData()
+        if zoneRoster then zoneRoster:Hide() end
     end
     map:AddDataProvider(provider)
     guildMapProvider = provider
@@ -692,6 +882,10 @@ end
 function ns.RefreshZoneMap()
     local enabled = KnownPlayersSettings and KnownPlayersSettings.showGuildLocationWorldMap
     mapZones = enabled and MapLocationGroups() or nil
+    if zoneRoster then
+        if not enabled then zoneRoster:Hide()
+        elseif zoneRoster.pinned then zoneRoster:UpdateGroup(mapZones[zoneRoster.zone]) end
+    end
     local provider = guildMapProvider or (enabled and GetGuildMapProvider())
     if provider then provider:RefreshAllData() end
 end
@@ -737,7 +931,7 @@ end
 local guildEvents = CreateFrame("Frame")
 for _, event in ipairs({"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE",
     "INITIAL_CLUBS_LOADED", "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED", "CLUB_MEMBER_UPDATED", "CLUB_MEMBERS_UPDATED",
-    "CLUB_MEMBER_PRESENCE_UPDATED", "NAME_PLATE_UNIT_ADDED", "ADDON_LOADED"}) do
+    "CLUB_MEMBER_PRESENCE_UPDATED", "GROUP_ROSTER_UPDATE", "NAME_PLATE_UNIT_ADDED", "ADDON_LOADED"}) do
     guildEvents:RegisterEvent(event)
 end
 local scheduled, canRequestRoster
@@ -753,6 +947,10 @@ guildEvents:SetScript("OnEvent", function(_, event, argument)
         and argument ~= "OpenMap" and argument ~= "MapWise" then return end
     if event == "PLAYER_GUILD_UPDATE" and ns.SafeString(argument) ~= "player" then return end
     if not KnownPlayersSettings or not KnownPlayersSettings.showGuildLocationWorldMap then return end
+    if event == "GROUP_ROSTER_UPDATE" then
+        UpdateVisibleZoneMap()
+        return
+    end
     if event:match("^CLUB_MEMBER") and (not ns.IsAccessibleValue(argument) or type(C_Club) ~= "table"
         or argument ~= Read(C_Club.GetGuildClubId)) then return end
     if event == "GUILD_ROSTER_UPDATE" and ns.IsAccessibleValue(argument) and argument == true then

@@ -53,7 +53,10 @@ function frameMethods:GetHeight() return self.height or 0 end
 function frameMethods:EnableMouseWheel() end
 function frameMethods:SetPoint(...) self.point = {...} end
 function frameMethods:ClearAllPoints() self.point = nil end
-function frameMethods:SetTexture(texture) self.texturePath = texture end
+function frameMethods:SetTexture(texture) self.texturePath, self.atlas = texture, nil end
+function frameMethods:SetAtlas(atlas) self.atlas, self.texturePath = atlas, nil end
+function frameMethods:SetDesaturated(desaturated) self.desaturated = desaturated end
+function frameMethods:SetBlendMode(mode) self.blendMode = mode end
 function frameMethods:SetVertexColor(...) self.color = {...} end
 function frameMethods:SetChecked(checked) self.checked = checked end
 function frameMethods:GetChecked() return self.checked end
@@ -199,8 +202,10 @@ assert(HasLabel("No saved players yet"))
 local name = "Synthetic Long Player Display Name"
 local firstKey, secondKey = "synthetic-1", "synthetic-2"
 KnownPlayersDB.players = {
-    [firstKey] = {displayName = name, realm = "Synthetic Glade", categories = {trade = true}, lastSeen = 1},
-    [secondKey] = {displayName = name, realm = "Synthetic Vale", categories = {party = true}, lastSeen = 2},
+    [firstKey] = {displayName = name, realm = "Synthetic Glade", categories = {trade = true, party = true},
+        categoryFirstSeen = {trade = 1, party = 1}, lastSeen = 4},
+    [secondKey] = {displayName = name, realm = "Synthetic Vale", categories = {party = true},
+        categoryFirstSeen = {party = 2}, lastSeen = 3},
 }
 allPlayers.Refresh()
 Click("None")
@@ -222,16 +227,21 @@ GameTooltip = {
     Hide = function(self) self.owner = nil end,
 }
 history.scripts.OnEnter(history)
-assert(GameTooltip.text == name .. "\nSynthetic Glade")
+assert(GameTooltip.text == name .. "\nSynthetic Vale")
 Click("History")
-assert(historyKey == firstKey)
+assert(historyKey == secondKey, "Known for puts newer encounters first, ahead of alphabetical ties")
+Click("Known for")
+Click("History")
+assert(historyKey == firstKey, "the Known for header reverses the default sort")
 
 local mostRecent = Button("Most recent first")
 mostRecent:SetChecked(true)
 Click("Most recent first")
-assert(GameTooltip.text == name .. "\nSynthetic Vale")
+assert(GameTooltip.text == name .. "\nSynthetic Glade")
 Click("History")
-assert(historyKey == secondKey)
+assert(historyKey == firstKey, "the activity sort uses the latest encounter")
+ns.OpenPlayerList("players", settingsPage)
+assert(mostRecent:GetChecked(), "raising an open list preserves its chosen sort")
 playerSearch:SetText("Synthetic Glade")
 assert(HasLabel("2 players (1 shown)"))
 assert(GameTooltip.text == name .. "\nSynthetic Glade")
@@ -239,17 +249,34 @@ Click("History")
 assert(historyKey == firstKey)
 history.scripts.OnLeave(history)
 assert(not GameTooltip:IsOwned(history))
+playerSearch:SetText("")
+allPlayers:Hide()
+ns.OpenPlayerList("players", settingsPage)
+Click("History")
+assert(not mostRecent:GetChecked() and historyKey == secondKey, "reopening resets the sort to Known for")
+KnownPlayersDB.players[firstKey].favorite = true
+allPlayers.Refresh()
+Click("History")
+assert(historyKey == firstKey, "All Players keeps favorites at the top")
+KnownPlayersDB.players[firstKey].favorite = nil
+allPlayers:Hide()
+ns.OpenPlayerList("party", settingsPage)
+edits[1]:SetText("")
+Click("History")
+assert(historyKey == secondKey, "category lists also use Known for, newest first")
+list:Hide()
 GameTooltip = nil
 ns.OpenPlayerHistory = openHistory
-allPlayers:Hide()
 
 local historyRecord = KnownPlayersDB.players[firstKey]
 historyRecord.note = "Existing personal note"
-ns.RecordPlayerEncounter(historyRecord, "sighting", time(), "Synthetic Zone")
+local encounterTime = time()
+ns.RecordPlayerEncounter(historyRecord, "sighting", encounterTime, "Synthetic Zone")
 historyRecord.encounters.oldTarget = {kind = "target", at = time()}
 ns.OpenPlayerHistory(firstKey)
 local editor = assert(named.KnownPlayersPlayerHistoryWindow)
-assert(HasLabel("Encounter log") and HasLabel("Seen nearby  ·  Synthetic Zone"))
+assert(HasLabel("Encounter log")
+    and HasLabel(date("%Y-%m-%d %H:%M", encounterTime) .. "  ·  Seen nearby  ·  Synthetic Zone"))
 assert(not HasLabel("  ·  Target"), "Target entries from earlier builds should stay hidden")
 local logPanel
 for _, frame in ipairs(frames) do
@@ -329,12 +356,16 @@ assert(whispered == "Fixture-Other" and invited == "Fixture-Other",
 
 ns.ScanBattleNetFriends = Noop
 ns.GetAssociatedCharacters = function()
-    return {{key = "Fixture-Alt-CAMWOW1", name = "Fixture Alt", realm = "CAMWOW1",
-        linkedPlayerKey = directKey, appearance = {}}}
+    return {
+        {key = "Fixture-Alpha-CAMWOW1", name = "Fixture Alpha", realm = "CAMWOW1",
+            firstSeen = 1, linkedPlayerKey = directKey, appearance = {}},
+        {key = "Fixture-Alt-CAMWOW1", name = "Fixture Alt", realm = "CAMWOW1",
+            firstSeen = 2, linkedPlayerKey = directKey, appearance = {}},
+    }
 end
 ns.OpenPlayerList("associated", settingsPage)
 ContactMenu(Button("Linked History").parent).Whisper.action()
-assert(whispered == "Fixture-Alt-CAMWOW1", "Contact should use the displayed alt")
+assert(whispered == "Fixture-Alt-CAMWOW1", "the newest alt should appear first and use its displayed name for contact")
 named.KnownPlayersAssociatedListWindow:Hide()
 allPlayers:Hide()
 list:Hide()
@@ -393,14 +424,20 @@ ns.RecordPlayerEncounter(tracked, "whisper", presenceTime)
 assert(dot.color == "Gray", "a recent whisper supplies no local sighting")
 local seenAt = presenceTime - 180
 ns.RecordPlayerEncounter(tracked, "sighting", seenAt, "Synthetic Zone")
-assert(dot.color == "Blue" and dot.texture.color[2] == 0.77 and dot.texture.color[3] == 1)
+assert(dot.color == "Blue" and dot.texture.texturePath == "Interface\\COMMON\\Indicator-Red"
+    and dot.texture.desaturated and dot.texture.color[1] == 0.14 and dot.texture.color[2] == 0.74
+    and dot.texture.color[3] == 1)
+assert(dot.blueLight:IsShown() and dot.blueLight.texturePath == dot.texture.texturePath
+    and dot.blueLight.desaturated and dot.blueLight.blendMode == "ADD")
 assert(GameTooltip.text == "Seen within the last 30 minutes\nLast seen 3m ago\n" .. date("%x %X", seenAt))
 seenAt = presenceTime
 ns.RecordPlayerEncounter(tracked, "sighting", seenAt, "Synthetic Zone")
 assert(dot.lastSighting == seenAt and GameTooltip.text == "Seen within the last 30 minutes\nLast seen 0m ago\n" .. date("%x %X", seenAt))
 friends[1].guid = targetGUID
 presenceEvents.scripts.OnEvent(presenceEvents, "FRIENDLIST_UPDATE")
-assert(dot.color == "Red", "explicit offline status takes priority over a sighting")
+assert(dot.color == "Red" and dot.texture.texturePath == "Interface\\COMMON\\Indicator-Red" and dot.texture.color[1] == 1,
+    "explicit offline status restores the red indicator after a sighting")
+assert(not dot.blueLight:IsShown() and not dot.texture.desaturated)
 friends[1].connected = true
 presenceEvents.scripts.OnEvent(presenceEvents, "FRIENDLIST_UPDATE")
 assert(dot.color == "Green")
@@ -409,7 +446,9 @@ presenceEvents.scripts.OnEvent(presenceEvents, "FRIENDLIST_UPDATE")
 assert(dot.color == "Blue")
 presenceTime = seenAt + 1800
 expiryHandler()
-assert(dot.color == "Gray" and GameTooltip.text == "Online status unknown\nLast seen 30m ago\n" .. date("%x %X", seenAt))
+assert(dot.color == "Gray" and dot.texture.texturePath == "Interface\\COMMON\\Indicator-Gray"
+    and GameTooltip.text == "Online status unknown\nLast seen 30m ago\n" .. date("%x %X", seenAt))
+assert(not dot.blueLight:IsShown() and not dot.texture.desaturated)
 C_Timer = nil
 
 UnitFullName = function() return "Fixture", "Presence" end

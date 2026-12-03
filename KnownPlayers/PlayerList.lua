@@ -192,6 +192,9 @@ local function ShowPresenceTooltip(dot)
     ShowIconTooltip(dot)
 end
 
+local PRESENCE_TEXTURE = "Interface\\COMMON\\Indicator-"
+local RECENT_SIGHTING_TINT = {0.14, 0.74, 1}
+
 local function AddPresenceDot(row, x)
     local dot = CreateFrame("Frame", nil, row)
     dot:SetSize(14, 16)
@@ -199,6 +202,14 @@ local function AddPresenceDot(row, x)
     dot:EnableMouse(true)
     dot.texture = dot:CreateTexture(nil, "ARTWORK")
     dot.texture:SetAllPoints()
+    -- A second pass lifts the brightness of the desaturated red art without changing its shape.
+    dot.blueLight = dot:CreateTexture(nil, "OVERLAY")
+    dot.blueLight:SetAllPoints()
+    dot.blueLight:SetTexture(PRESENCE_TEXTURE .. "Red")
+    dot.blueLight:SetDesaturated(true)
+    dot.blueLight:SetVertexColor(unpack(RECENT_SIGHTING_TINT))
+    dot.blueLight:SetBlendMode("ADD")
+    dot.blueLight:Hide()
     dot:SetScript("OnEnter", ShowPresenceTooltip)
     dot:SetScript("OnLeave", HideIconTooltip)
     dot:SetScript("OnHide", HideIconTooltip)
@@ -227,11 +238,16 @@ local function UpdatePresenceDot(row)
     local color = dot.online == nil and (recent and "Blue" or "Gray") or (dot.online and "Green" or "Red")
     if dot.color ~= color then
         dot.color = color
-        local texture = recent and "Green" or color
-        dot.texture:SetTexture("Interface\\COMMON\\Indicator-" .. texture)
-        dot.texture:SetDesaturated(not not recent)
-        if recent then dot.texture:SetVertexColor(0.36, 0.77, 1)
-        else dot.texture:SetVertexColor(1, 1, 1) end
+        local texture = dot.texture
+        local blue = color == "Blue"
+        texture:SetTexture(PRESENCE_TEXTURE .. (blue and "Red" or color))
+        texture:SetDesaturated(blue)
+        if blue then
+            texture:SetVertexColor(unpack(RECENT_SIGHTING_TINT))
+        else
+            texture:SetVertexColor(1, 1, 1)
+        end
+        dot.blueLight:SetShown(blue)
     end
     if GameTooltip and GameTooltip:IsOwned(dot) then ShowPresenceTooltip(dot) end
 end
@@ -259,28 +275,43 @@ local function PlayerContactName(entry)
         or (name and name ~= UNKNOWNOBJECT and name:match("^%s*([^%s:|%c]+)%s*$"))
 end
 
+function ns.OpenPlayerContactMenu(owner, entry, getCurrent, getHistoryKey)
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+    local function Contact(action)
+        local current = owner:IsVisible() and getCurrent()
+        if not current then return end
+        local recipient = PlayerContactName(current)
+        if not recipient then
+            print("|cff33ff99KnownPlayers:|r This record has no character name to contact.")
+        elseif type(action) == "function" then
+            action(recipient)
+        else
+            print("|cff33ff99KnownPlayers:|r This contact action is unavailable.")
+        end
+    end
+    return MenuUtil.CreateContextMenu(owner, function(_, menu)
+        menu:CreateTitle(entry.name)
+        menu:CreateButton("Whisper", function() Contact(ChatFrameUtil and ChatFrameUtil.SendTell or ChatFrame_SendTell) end)
+        menu:CreateButton("Invite to Party", function() Contact(C_PartyInfo and C_PartyInfo.InviteUnit or InviteUnit) end)
+        if getHistoryKey then
+            local history = menu:CreateButton("View Player History", function()
+                local key = owner:IsVisible() and getCurrent() and getHistoryKey()
+                if key then ns.OpenPlayerHistory(key) end
+            end)
+            history:SetEnabled(getHistoryKey() ~= nil)
+        end
+    end)
+end
+
 local function AddPlayerContactMenu(row)
     row:EnableMouse(true)
     row:SetScript("OnMouseUp", function(self, button)
         local entry = self.contactEntry
-        if button ~= "RightButton" or not entry or not (MenuUtil and MenuUtil.CreateContextMenu) then return end
-        local function Contact(action)
+        if button ~= "RightButton" or not entry then return end
+        ns.OpenPlayerContactMenu(self, entry, function()
             local current = self.contactEntry
-            if not self:IsVisible() or not current or current.key ~= entry.key or current.appearance ~= entry.appearance
-                or (not current.linkedPlayerKey and ns.GetPlayer(current.key) ~= current.appearance) then return end
-            local recipient = PlayerContactName(current)
-            if not recipient then
-                print("|cff33ff99KnownPlayers:|r This record has no character name to contact.")
-            elseif type(action) == "function" then
-                action(recipient)
-            else
-                print("|cff33ff99KnownPlayers:|r This contact action is unavailable.")
-            end
-        end
-        MenuUtil.CreateContextMenu(self, function(_, menu)
-            menu:CreateTitle(entry.name)
-            menu:CreateButton("Whisper", function() Contact(ChatFrameUtil and ChatFrameUtil.SendTell or ChatFrame_SendTell) end)
-            menu:CreateButton("Invite to Party", function() Contact(C_PartyInfo and C_PartyInfo.InviteUnit or InviteUnit) end)
+            if current and current.key == entry.key and current.appearance == entry.appearance
+                and (current.linkedPlayerKey or ns.GetPlayer(current.key) == current.appearance) then return current end
         end)
     end)
 end
@@ -325,7 +356,13 @@ local function AppearanceText(label, atlas)
 end
 
 local function AddSortHeaders(frame, y, knownX, refresh, recent, nameX)
-    local field, reversed = "name", false
+    local field, reversed
+
+    function frame.ResetSort()
+        field, reversed = "known", true
+        if recent then recent:SetChecked(false) end
+    end
+    frame.ResetSort()
 
     local function AddHeader(label, key, x, width)
         local button = CreateFrame("Button", nil, frame)
@@ -773,7 +810,7 @@ local function CreatePlayerHistoryWindow()
         for _, row in ipairs(entries) do
             local entry = row.entry
             local label = entry.kind == "sighting" and "Seen nearby" or ns.GetPlayerCategoryLabel(entry.kind)
-            local ok, stamp = pcall(date, "%Y-%m-%d %H:%M:%S", entry.at)
+            local ok, stamp = pcall(date, "%Y-%m-%d %H:%M", entry.at)
             history[#history + 1] = (ok and stamp or "Unknown time") .. "  ·  " .. label
                 .. (entry.zone and ("  ·  " .. entry.zone) or "")
         end
@@ -1493,6 +1530,7 @@ end)
 
 local function ShowListWindow(window, settingsPage)
     local alreadyShown = window:IsShown()
+    if not alreadyShown and window.ResetSort then window.ResetSort() end
     if window.RefreshPresence then playerPresence = ns.ReadPlayerPresence() end
     ns.ShowWindow(window, settingsPage)
     -- A hidden window refreshes in OnShow; raising a visible window does not.

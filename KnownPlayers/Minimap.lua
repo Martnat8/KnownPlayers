@@ -38,7 +38,7 @@ local function CreateMinimapButton()
         if zone and subzone and zone ~= subzone then summary = zone .. " · " .. subzone end
         GameTooltip:AddLine(summary or "Zone unavailable", 0.82, 0.82, 0.82, true)
         if location.x then
-            GameTooltip:AddLine(("Map coordinates %.1f%%, %.1f%%"):format(location.x * 100, location.y * 100),
+            GameTooltip:AddLine(("Map coordinates %.1f, %.1f"):format(location.x * 100, location.y * 100),
                 0.82, 0.82, 0.82)
         end
         GameTooltip:AddLine("Click to open the KnownPlayers window.", 1, 1, 1)

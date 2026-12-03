@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Hide current party and raid members from world-map zone bubbles. Left- or right-click a bubble to pin its roster, which sizes to its text. Right-click a player to whisper or invite them.
+- Use the same world-map roster panel for hover and pinned views so locking it leaves it in place.
+- Click the same world-map bubble again to close its pinned roster.
+- Add View Player History at the bottom of the right-click menu for players in a pinned world-map roster.
+- Show encounter log timestamps to the minute and highlight dragged NPC Lists rows in gold.
+- Open player lists sorted by Known for with the newest players first.
+- Recolor the red status indicator blue for recent sightings, with extra brightness to keep it distinct from gray.
+- Show minimap tooltip coordinates as a plain number pair without percent signs.
+
 ## [0.5.3b18] - 2026-12-02
 
 - Add nearby KnownPlayers sightings to world-map zone counts and group tooltip names by Player Nameplates category order.

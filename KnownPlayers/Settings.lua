@@ -866,14 +866,14 @@ local function AddPriorityTable(body, top, options)
     guide:SetColorTexture(0.96, 0.77, 0.33, 1)
     guide:SetHeight(2)
     guide:Hide()
-    local divider, dragGlow
+    local dragGlow = body:CreateTexture(nil, "BACKGROUND")
+    dragGlow:SetColorTexture(0.96, 0.77, 0.33, 0.15)
+    dragGlow:Hide()
+    local divider
     if options.player then
         divider = body:CreateTexture(nil, "ARTWORK")
         divider:SetColorTexture(0.65, 0.57, 0.43, 0.45)
         divider:SetSize(CONTENT_WIDTH - TABLE_LEFT - CONTENT_RIGHT_PADDING, 1)
-        dragGlow = body:CreateTexture(nil, "BACKGROUND")
-        dragGlow:SetColorTexture(0.96, 0.77, 0.33, 0.15)
-        dragGlow:Hide()
     end
     local drag
 
@@ -948,7 +948,7 @@ local function AddPriorityTable(body, top, options)
         if not drag then return end
         body:SetScript("OnUpdate", nil)
         guide:Hide()
-        if dragGlow then dragGlow:Hide() end
+        dragGlow:Hide()
         drag = nil
     end
 
@@ -982,11 +982,9 @@ local function AddPriorityTable(body, top, options)
             for index, current in ipairs(order) do
                 if current == key then
                     drag = {handle = self, order = order, index = index}
-                    if dragGlow then
-                        dragGlow:ClearAllPoints()
-                        dragGlow:SetAllPoints(row)
-                        dragGlow:Show()
-                    end
+                    dragGlow:ClearAllPoints()
+                    dragGlow:SetAllPoints(row)
+                    dragGlow:Show()
                     body:SetScript("OnUpdate", Preview)
                     Preview()
                     return

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.3b19] - 2026-12-03
+
 - Hide current party and raid members from world-map zone bubbles. Left- or right-click a bubble to pin its roster, which sizes to its text. Right-click a player to whisper or invite them.
 - Use the same world-map roster panel for hover and pinned views so locking it leaves it in place.
 - Click the same world-map bubble again to close its pinned roster.

@@ -88,14 +88,20 @@ git config --local core.hooksPath .githooks
 
 **Update `CHANGELOG.md` before every commit.** Add a short bullet under `[Unreleased]` explaining your change, and stage it with your other files. Leave published release notes unchanged.
 
-Before opening a pull request, run these checks from the development shell:
+Run these checks in Bash inside the development shell before opening a pull request.
 
-```sh
+```bash
 node --test scripts/*.test.mjs
 node scripts/check-version.mjs
 find KnownPlayers -type f -name '*.lua' -exec luac -p {} +
 for test in tests/*.lua; do lua "$test" || exit "$?"; done
+mapfile -d '' modules < <(find KnownPlayers -type f -name '*.lua' -print0)
+lua scripts/check-startup.lua "${modules[@]}"
+actionlint .github/workflows/release.yml
+shellcheck scripts/check-changelog.sh .githooks/pre-commit
 ```
+
+The Lua suites and TOC startup check use mocked game APIs. Test changes to frames or game APIs in WoW Forever as well.
 
 We use `MAJOR.MINOR.PATCH` versioning: fixes bump patch, backward-compatible features bump minor, and breaking changes bump major. Pre-releases append `b0`, `b1`, and so on (for example, `0.1.14b3`), starting at zero for each target version. Production releases are immutable. Keep version numbers unchanged in pull requests; [Martnat8](https://github.com/Martnat8) handles releases.
 

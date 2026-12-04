@@ -16,6 +16,7 @@ Identity.lua
 Colors.lua
 NameplateCVars.lua
 Nameplates.lua
+ZoneRoster.lua
 Locations.lua
 Locations.xml
 Settings.lua

@@ -373,6 +373,18 @@ local function PreserveOmittedTracking(settings)
     end)
 end
 
+local OPTIONAL_BACKUP_PREFERENCES = {
+    "useAlternateAvoidName", "chatBadgesClickable",
+    "minionHealthBarMode", "totemHealthBarMode", "showMinionName", "showTotemName",
+    "showGuildLocationWorldMap", "mapLocationCategories", "mapSightingSeconds",
+}
+
+local function PreserveOmittedPreferences(settings)
+    for _, key in ipairs(OPTIONAL_BACKUP_PREFERENCES) do
+        if settings[key] == nil then settings[key] = KnownPlayersSettings[key] end
+    end
+end
+
 local function DescribeTrackingChanges(settings)
     local enabled, disabled = {}, {}
     VisitTrackingOptions(settings, function(category, fields, key)
@@ -481,16 +493,7 @@ function ns.ApplyBackup(snapshot, selection, mode, localBackup)
     if not ok then return nil, plan end
     if plan.settings then
         PreserveOmittedTracking(plan.settings)
-        if plan.settings.useAlternateAvoidName == nil then
-            plan.settings.useAlternateAvoidName = KnownPlayersSettings.useAlternateAvoidName
-        end
-        if plan.settings.chatBadgesClickable == nil then
-            plan.settings.chatBadgesClickable = KnownPlayersSettings.chatBadgesClickable
-        end
-        for _, key in ipairs({"minionHealthBarMode", "totemHealthBarMode", "showMinionName", "showTotemName",
-            "showGuildLocationWorldMap", "mapLocationCategories", "mapSightingSeconds"}) do
-            if plan.settings[key] == nil then plan.settings[key] = KnownPlayersSettings[key] end
-        end
+        PreserveOmittedPreferences(plan.settings)
     end
     local scans = plan.settings and ns.GetInitialTrackingScans(plan.settings) or {}
     local checkpoint = {settings = plan.settings ~= nil, players = plan.players ~= nil or #scans > 0,

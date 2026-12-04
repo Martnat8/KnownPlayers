@@ -295,6 +295,7 @@ assert(loadfile("KnownPlayers/Categories.lua"))("KnownPlayers", ns)
 assert(loadfile("KnownPlayers/Database.lua"))("KnownPlayers", ns)
 StaticPopupDialogs = {}
 assert(loadfile("KnownPlayers/PlayerList.lua"))("KnownPlayers", ns)
+assert(loadfile("KnownPlayers/ZoneRoster.lua"))("KnownPlayers", ns)
 assert(loadfile("KnownPlayers/Locations.lua"))("KnownPlayers", ns)
 
 KnownPlayersSettings, KnownPlayersDB = {}, {}

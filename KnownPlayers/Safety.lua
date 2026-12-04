@@ -13,6 +13,12 @@ function ns.IsAccessibleValue(value)
     return true
 end
 
+function ns.ReadAccessibleFirstResult(getter, ...)
+    if type(getter) ~= "function" then return end
+    local ok, value = pcall(getter, ...)
+    if ok and ns.IsAccessibleValue(value) then return value end
+end
+
 function ns.SafeString(value)
     if not ns.IsAccessibleValue(value) then return nil end
     if type(value) ~= "string" or value == "" then return nil end

@@ -11,6 +11,11 @@ SETTINGS
   without deleting stored characters. Map memory controls how long recent
   sightings remain on the world map. Lists on the world map controls which
   categories can appear in the bubbles. Whisper, Trade, and Target start off.
+  Hover over a zone bubble to preview its roster. Left- or right-click the
+  bubble to pin the roster in place, then click it again to close the roster.
+  Current party and raid members are excluded. Right-click a player in a
+  pinned roster to whisper or invite them, or open their saved Player History
+  when available.
   Use Clickable nameplates outside combat to control clicks on friendly and
   enemy nameplates. Select it again to restore the previous click areas.
   Filtered nameplates are hidden. A plate can stay visible if WoW does not
@@ -60,6 +65,8 @@ BACKUP & RESTORE
 Create a dated manual restore point or use the latest automatic point saved
 before a reset, bulk clear, import or restore. Select settings, player history,
 or saved NPCs independently when restoring.
+After restoring only some sections of the latest automatic point, use Original
+restore point on the Restore Points tab to recover its other sections.
 Use Convert Player Names on the Restore Points tab to update older player
 records to WoW: Forever's first-name and surname format. It saves player
 history to the automatic restore point before converting and reports records

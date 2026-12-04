@@ -1,10 +1,6 @@
 local _, ns = ...
 
-local function Read(getter, ...)
-    if type(getter) ~= "function" then return end
-    local ok, value = pcall(getter, ...)
-    if ok and ns.IsAccessibleValue(value) then return value end
-end
+local Read = ns.ReadAccessibleFirstResult
 
 local function Count(value)
     return type(value) == "number" and value >= 0 and value % 1 == 0 and value or 0

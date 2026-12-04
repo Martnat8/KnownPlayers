@@ -74,6 +74,15 @@ local function CloseLatestWindow()
     end
 end
 
+function ns.EnableWindowDragging(frame)
+    frame:SetClampedToScreen(true)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    frame:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+end
+
 local function EnableWindowKeyboard(frame)
     frame:EnableKeyboard(true)
     frame:SetPropagateKeyboardInput(true)

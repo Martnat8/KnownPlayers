@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.3b20] - 2026-12-04
+
 - Extract the world-map roster UI, share window and search setup, and consolidate backup preference handling.
 
 ## [0.5.3b19] - 2026-12-03

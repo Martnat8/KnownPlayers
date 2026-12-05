@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-05
+
 - Promote v0.5.3b20 to production, including encounter history, world-map player rosters, and player and NPC nameplate improvements.
 
 ## [0.5.3b20] - 2026-12-04

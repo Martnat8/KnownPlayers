@@ -1,5 +1,6 @@
 /VERSION text eol=lf
 /CHANGELOG.md text eol=lf
+/CHANGELOG-CURSEFORGE.md text eol=lf
 /README.md text eol=lf
 /KnownPlayers/Core.lua text eol=lf
 /KnownPlayers/KnownPlayers.toc text eol=lf

@@ -121,10 +121,119 @@ end
 
 local chatBubble
 
+local function ReadBubbleColor(text, start)
+    return text:match("^(|cn[%w_]+:)", start)
+        or text:match("^(|cnIQ%d+)|H", start)
+        or text:match("^(|c%x%x%x%x%x%x%x%x)", start)
+end
+
+local function BubbleItemColor(color)
+    if not color then return nil end
+    local quality = color:match("^|cnIQ([0-8]):?$")
+    if quality then return "|cnIQ" .. quality .. ":" end
+    if color:match("^|c%x%x%x%x%x%x%x%x$") then return color end
+end
+
+local function BubbleItemLink(link)
+    local id, fields = link:match("^item:([1-9]%d*)(.*)$")
+    return id and (fields == "" or fields:match("^:[%d:%-]*$"))
+end
+
+local function FormatBubbleMessage(message)
+    local plain, rich, items = {}, {}, {}
+    local function Append(text, item, color)
+        text = text:gsub("|", "||")
+        plain[#plain + 1] = text
+        if item then
+            local markup = (color or "|cff80c7ff") .. "|H" .. item .. "|h" .. text .. "|h|r"
+            items[item] = markup
+            rich[#rich + 1] = markup
+        else
+            rich[#rich + 1] = text
+        end
+    end
+
+    local cursor, color = 1, nil
+    while cursor <= #message do
+        local start = message:find("|", cursor, true)
+        if not start then
+            Append(message:sub(cursor))
+            break
+        end
+        if start > cursor then
+            Append(message:sub(cursor, start - 1))
+            color = nil
+        end
+        local command = message:sub(start + 1, start + 1)
+        local colorCode = command == "c" and ReadBubbleColor(message, start)
+        if colorCode then
+            color = BubbleItemColor(colorCode)
+            cursor = start + #colorCode
+        elseif command == "r" then
+            color = nil
+            cursor = start + 2
+        elseif command == "|" then
+            Append("|")
+            color = nil
+            cursor = start + 2
+        else
+            local link, label, afterLink = message:match("^|H([^|\r\n]+)|h([^\r\n]-)|h()", start)
+            if link then
+                local labelColor = BubbleItemColor(ReadBubbleColor(label, 1))
+                local item = BubbleItemLink(link) and not label:find("|H", 1, true) and link or nil
+                label = label:gsub("|cn[%w_]+:", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+                Append((label:gsub("||", "|")), item, labelColor or color)
+                cursor = afterLink
+            else
+                Append("|")
+                cursor = start + 1
+            end
+            color = nil
+        end
+    end
+    return table.concat(plain), table.concat(rich), items
+end
+
+local function CreateBubbleMessages(bubble)
+    local ok, messages = pcall(CreateFrame, "ScrollingMessageFrame", nil, bubble)
+    if not ok or not messages or type(messages.SetHyperlinksEnabled) ~= "function" then return nil end
+    messages:SetPoint("TOPLEFT", bubble, "TOPLEFT", 10, -9)
+    messages:SetPoint("BOTTOMRIGHT", bubble, "BOTTOMRIGHT", -10, 9)
+    messages:SetFontObject(GameFontHighlight)
+    messages:SetJustifyH("LEFT")
+    messages:SetFading(false)
+    messages:SetInsertMode("TOP")
+    messages:SetHyperlinksEnabled(true)
+    messages:EnableMouse(true)
+    messages:SetScript("OnHyperlinkClick", function(self, link, _, button)
+        link = ns.SafeString(link)
+        local item = link and bubble.items and bubble.items[link]
+        local labels = bubble.labels
+        if button ~= "LeftButton" or not item or not labels or not self:IsVisible()
+            or bubble.expires <= time() or not KnownPlayersSettings or not KnownPlayersSettings.showChatBadges
+            or KnownPlayersSettings.chatBadgeMessageMode ~= bubble.mode
+            or labels.chatGUID ~= bubble.guid or ns.SafeUnitGUID(labels.unit) ~= bubble.guid
+            or not ns.GetRecentChatMessage(bubble.guid, bubble.category)
+            or type(SetItemRef) ~= "function" then return end
+        pcall(SetItemRef, link, item, button, nil)
+    end)
+    messages:Hide()
+    return messages
+end
+
+local function ClearBubbleMessages(bubble)
+    bubble.items = nil
+    if bubble.messages then
+        bubble.messages:Hide()
+        bubble.messages:Clear()
+    end
+end
+
 local function HideChatBubble(labels)
     if chatBubble and chatBubble.labels == labels then
         chatBubble:Hide()
         chatBubble.body:SetText("")
+        ClearBubbleMessages(chatBubble)
         chatBubble:ClearAllPoints()
         chatBubble.labels, chatBubble.guid, chatBubble.category, chatBubble.mode = nil, nil, nil, nil
     end
@@ -198,20 +307,31 @@ local function ShowChatBubble(plate, labels, category, mode)
         chatBubble = bubble
     end
 
-    -- Show link labels as plain text and prevent chat markup from adding UI textures.
-    local plainText = message:gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    -- Rebuild item links from their payload and render other markup as text.
+    local plainText, richText, items = FormatBubbleMessage(message)
+    if next(items) and type(SetItemRef) == "function" and chatBubble.messages == nil then
+        chatBubble.messages = CreateBubbleMessages(chatBubble) or false
+    end
+    ClearBubbleMessages(chatBubble)
+    local showLinks = chatBubble.messages and next(items) ~= nil and type(SetItemRef) == "function"
     local body = chatBubble.body
     chatBubble:ClearAllPoints()
-    body:SetText((plainText:gsub("|", "||")))
+    body:SetText(plainText)
     local width = math.max(44, math.min(280, body:GetUnboundedStringWidth()))
     body:SetWidth(width)
-    chatBubble:SetSize(width + 20, body:GetStringHeight() + 18)
+    chatBubble:SetSize(width + 20, math.ceil(body:GetStringHeight()) + 18)
     chatBubble.labels, chatBubble.guid, chatBubble.category, chatBubble.mode = labels, guid, category, mode
     if not pcall(chatBubble.SetPoint, chatBubble, "BOTTOM", labels.name, "TOP", 0, 8) then
         HideChatBubble(labels)
         return
     end
     chatBubble.expires = math.min(time() + KnownPlayersSettings.chatBubbleSeconds, expires)
+    body:SetShown(not showLinks)
+    if showLinks then
+        chatBubble.items = items
+        chatBubble.messages:AddMessage(richText)
+        chatBubble.messages:Show()
+    end
     chatBubble:Show()
 end
 

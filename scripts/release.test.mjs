@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { METADATA, nextVersion, parseVersion, releaseFiles, versionFiles } from './version.mjs';
+import { CURSEFORGE_CHANGELOG, METADATA, nextVersion, parseVersion, releaseFiles, versionFiles } from './version.mjs';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 const workflow = readFileSync(join(source, '.github/workflows/release.yml'), 'utf8');
@@ -33,6 +33,9 @@ function fixture(t, version = '0.1.7') {
   writeFileSync(join(root, 'README.md'), `# KnownPlayers\n\n**Version:** ${version}  \n`);
   writeFileSync(join(root, 'KnownPlayers/README.txt'), `KnownPlayers ${version} (WoW Forever, Interface 16001)\nHistorical: 0.1.0\n`);
   writeFileSync(join(root, 'CHANGELOG.md'), `# Changelog\n\n## [Unreleased]\n\n- Improve release tooling.\n\n## [${version}]\n\n- Existing release.\n`);
+  const publicVersion = version.includes('b') ? '0.1.7' : version;
+  writeFileSync(join(root, CURSEFORGE_CHANGELOG),
+    `# CurseForge changelog\n\n## [Unreleased]\n\n- Show remembered NPCs in a searchable list.\n\n## [${publicVersion}]\n\n- Initial CurseForge release.\n`);
   git(root, 'init', '-b', 'main');
   git(root, 'config', 'user.name', 'Release Test');
   git(root, 'config', 'user.email', 'release-test@example.invalid');
@@ -101,7 +104,7 @@ test('pre-releases ignore bump type; beta numbers increase numerically', () => {
 
 test('release inputs keep LF on a checkout with autocrlf enabled', (t) => {
   const root = fixture(t);
-  const releaseInputs = ['VERSION', 'CHANGELOG.md', ...METADATA.map(([path]) => path)];
+  const releaseInputs = ['VERSION', 'CHANGELOG.md', CURSEFORGE_CHANGELOG, ...METADATA.map(([path]) => path)];
   git(root, 'config', 'core.autocrlf', 'true');
   git(root, 'checkout-index', '--force', '--', ...releaseInputs);
   for (const path of releaseInputs) {
@@ -122,6 +125,8 @@ test('reject invalid versions and arguments', () => {
 test('release end-to-end updates all metadata, notes, commit and annotated tag without pushing', (t) => {
   const root = fixture(t);
   const base = git(root, 'rev-parse', 'HEAD');
+  const publicPath = join(root, CURSEFORGE_CHANGELOG);
+  const pending = readFileSync(publicPath, 'utf8');
   ok(release(root, 'dev', 'minor'));
   assert.equal(versionFiles(root).version, '0.2.0b0');
   const log = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
@@ -139,15 +144,24 @@ test('release end-to-end updates all metadata, notes, commit and annotated tag w
   commitNotes(root);
   ok(release(root, 'dev', 'major'));
   assert.equal(versionFiles(root).version, '0.2.0b1');
+  assert.equal(readFileSync(publicPath, 'utf8'), pending, 'Preserve the pending CurseForge notes through prereleases');
   commitNotes(root);
   ok(release(root, 'prod', 'minor'));
   assert.equal(versionFiles(root).version, '0.2.0');
+  assert.match(readFileSync(publicPath, 'utf8'),
+    /## \[Unreleased\]\n\n## \[0\.2\.0\] - \d{4}-\d{2}-\d{2}\n\n- Show remembered NPCs in a searchable list\./);
   ok(run(root, 'bash', ['scripts/check-changelog.sh', '--range', base, 'HEAD']));
   unchangedFailure(root, ['prod'], /at least one bullet/);
 });
 
 test('production releases bump and commit by default', (t) => {
   const root = fixture(t);
+  const path = join(root, CURSEFORGE_CHANGELOG);
+  const pending = readFileSync(path, 'utf8');
+  writeFileSync(path, pending.replace('- Show remembered NPCs in a searchable list.\n', ''));
+  assert.throws(() => releaseFiles(root, 'prod'), /CHANGELOG-CURSEFORGE\.md.*at least one bullet/);
+  assert.equal(releaseFiles(root, 'dev').files.has(CURSEFORGE_CHANGELOG), false);
+  writeFileSync(path, pending);
   ok(release(root, 'prod'));
   assert.equal(versionFiles(root).version, '0.1.8');
   assert.equal(git(root, 'log', '-1', '--format=%s'), '[release] 0.1.8');
@@ -283,6 +297,7 @@ test('workflow authorizes owner tags and uses the full changelog and beta flag',
   assert.doesNotMatch(prod, /--prerelease/);
   assert.match(dev, /--prerelease/);
   assert.doesNotMatch(publish, /--generate-notes|--clobber|release edit/);
+  assert.match(workflow, /path: \|\s+KnownPlayers-\$\{\{ github\.ref_name \}\}\.zip\s+CHANGELOG-CURSEFORGE\.md/);
 });
 
 test('retrieves only a published production ZIP and verifies its checksum', (t) => {
@@ -294,6 +309,8 @@ test('retrieves only a published production ZIP and verifies its checksum', (t) 
   const zipName = 'KnownPlayers-v0.5.3.zip';
   const directory = join(root, 'curseforge-release');
   writeFileSync(join(root, 'fixture.zip'), zip);
+  const publicNotes = '# CurseForge changelog\n\n## [0.5.3]\n\n- Initial CurseForge release.\n';
+  writeFileSync(join(root, CURSEFORGE_CHANGELOG), publicNotes);
   const gh = String.raw`
 gh() {
   printf '%s\n' "$2" >> "$RUNNER_TEMP/requests.txt"
@@ -302,12 +319,8 @@ gh() {
   fi
   case "$2" in
     view)
-      if [[ "$*" == *--template* ]]; then
-        printf '# Published notes\n\n- Synthetic release.\n'
-      else
-        [[ "$*" == *'.isDraft == false and .isPrerelease == false'* ]] || return 1
-        printf '%s\n' "$MOCK_DIGEST"
-      fi
+      [[ "$*" == *'.isDraft == false and .isPrerelease == false'* ]] || return 1
+      printf '%s\n' "$MOCK_DIGEST"
       ;;
     download)
       [[ "$7" == KnownPlayers-v0.5.3.zip ]] || return 1
@@ -335,9 +348,10 @@ gh() {
   assert.equal(readFileSync(join(root, 'requests.txt'), 'utf8'), 'view\n');
   const mismatch = run(root, 'bash', ['-c', script], { ...env, MOCK_DIGEST: 'sha256:' + '0'.repeat(64) });
   assert.notEqual(mismatch.status, 0);
-  assert.throws(() => readFileSync(join(directory, 'CHANGELOG.md')), { code: 'ENOENT' });
+  assert.throws(() => readFileSync(join(directory, CURSEFORGE_CHANGELOG)), { code: 'ENOENT' });
 
   ok(run(root, 'bash', ['-c', script], env));
   assert.deepEqual(readFileSync(join(directory, zipName)), zip);
-  assert.equal(readFileSync(join(directory, 'CHANGELOG.md'), 'utf8'), '# Published notes\n\n- Synthetic release.\n');
+  assert.equal(readFileSync(join(directory, CURSEFORGE_CHANGELOG), 'utf8'), publicNotes);
+  assert.throws(() => readFileSync(join(directory, 'CHANGELOG.md')), { code: 'ENOENT' });
 });

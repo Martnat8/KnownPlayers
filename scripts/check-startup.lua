@@ -555,6 +555,12 @@ do
     end
     assert(npcHandle and npcGlow and not npcGlow:IsShown())
     local npcScroller = npcBody.parent
+    local npcPage = npcScroller.parent
+    local scrollRectUpdates = 0
+    function npcScroller:UpdateScrollChildRect()
+        assert(self.parent:IsShown() and npcBody:GetHeight() == height)
+        scrollRectUpdates = scrollRectUpdates + 1
+    end
     function npcScroller:GetEffectiveScale() return nil end
     npcHandle:OnDragStart()
     assert(npcGlow:IsShown() and npcGlow.allPointsTarget == npcHandle.parent)
@@ -568,6 +574,9 @@ do
         Npc = {GetAll = function() end}, Enum = {npcFlags = {}}}
     settingsPanel.Tabs[2]:OnClick()
     assert(sourceStatus:GetText() == "QuestieDB |cff59ff73connected|r")
+    assert(scrollRectUpdates == 0 and npcPage.OnUpdate)
+    npcPage:OnUpdate()
+    assert(scrollRectUpdates == 1 and not npcPage.OnUpdate, "Refresh NPC Lists after it opens without mouse input")
     LibQuestieDB = originalQuestieDB
 
     viewList:OnClick()
@@ -578,7 +587,6 @@ do
         end
         assert(frame.name ~= "KnownPlayersNPCManagerWindow")
     end
-    local npcPage = npcScroller.parent
     assert(rememberedWindow and rememberedWindow:IsShown() and rememberedWindow.settingsPage == npcPage)
     settingsPanel.Tabs[4]:OnClick()
     assert(not rememberedWindow:IsShown(), "Leaving NPC Lists closes the saved NPC list")
@@ -691,6 +699,14 @@ assert(npcDistance == "48" and distanceWrites == 1, "moving the NPC distance sli
 npcDistanceSlider:SetValue(58)
 assert(npcDistanceSlider.value == 55 and npcDistance == "55" and distanceWrites == 2,
     "show the value the client actually accepted without issuing another write")
+local sliderRow = npcDistanceSlider.parent
+assert(sliderRow:GetHeight() - sliderRow.topOffset == 40)
+local sliderFeedback
+for _, label in ipairs(fontStrings) do
+    if label.parent == sliderRow and label:GetText() == "WoW kept the displayed value" then sliderFeedback = label end
+end
+assert(sliderFeedback and sliderFeedback:GetStringHeight() - sliderFeedback.topOffset <= sliderRow:GetHeight(),
+    "Feedback needs to fit beneath the slider within the tighter row")
 
 local zone, subzone, uiMapID, mapX, mapY = "Test Zone", "Test Subzone", 123, 0, 0.5
 local positionReads = 0
@@ -842,6 +858,19 @@ local function UnclippedWindowHeight(page)
         + 65 + page.fixedTopHeight)
 end
 assert(settingsWindow:GetHeight() == UnclippedWindowHeight(assert(ActiveStandalonePage())))
+settingsWindow.Tabs[2]:OnClick()
+do
+    local npcPage = assert(ActiveStandalonePage())
+    local npcScroller = npcPage.fitHeightContent.parent
+    local scrollRectUpdated
+    function npcScroller:UpdateScrollChildRect()
+        assert(settingsWindow:GetHeight() == UnclippedWindowHeight(npcPage))
+        scrollRectUpdated = true
+    end
+    assert(not scrollRectUpdated and npcPage.OnUpdate)
+    npcPage:OnUpdate()
+    assert(scrollRectUpdated and not npcPage.OnUpdate, "Update the scroll bounds after fitting the standalone window")
+end
 settingsWindow.Tabs[1]:OnClick()
 local playerPage = assert(ActiveStandalonePage())
 assert(settingsWindow:GetHeight() == UnclippedWindowHeight(playerPage))

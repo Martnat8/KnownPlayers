@@ -908,8 +908,12 @@ do
     local unit = "nameplateSpeaker"
     Bind(plate, frame, unit, speaker)
     plates = {plate}
-    local buttons, bubble = {}, nil
+    local buttons, bubble, linkMessages = {}, nil, nil
     local originalCreateFrame, originalTime, originalUIParent = CreateFrame, time, UIParent
+    local originalSetItemRef, opened = SetItemRef, {}
+    SetItemRef = function(link, text, button)
+        opened[#opened + 1] = {link = link, text = text, button = button}
+    end
     local now, expires = 100, 130
     time = function() return now end
     UIParent = Label()
@@ -926,6 +930,15 @@ do
         function widget:Show() self.shown = true end
         if kind == "Button" then
             buttons[#buttons + 1] = widget
+        elseif kind == "ScrollingMessageFrame" then
+            assert(parent == bubble)
+            linkMessages = widget
+            function widget:SetFontObject() end
+            function widget:SetFading() end
+            function widget:SetInsertMode() end
+            function widget:SetHyperlinksEnabled(enabled) self.hyperlinksEnabled = enabled end
+            function widget:AddMessage(message) self.text = message end
+            function widget:Clear() self.text = nil end
         else
             bubble = widget
             function widget:SetClampedToScreen() end
@@ -944,10 +957,12 @@ do
         end
         return widget
     end
+    local tradeText = "Trade |cnIQ2:|Hitem:1:0::-5|h[Sample]|h|r and |Hitem:2|h|cffa335ee[Another]|r|h"
+    local generalText = "General line"
     ns.GetRecentChatMessage = function(guid, category)
         if guid ~= speaker.guid or now >= expires then return end
-        if category == "tradeChat" then return "Trade |Hitem:1|h[Sample]|h", expires end
-        if category == "generalChat" then return "General line", expires end
+        if category == "tradeChat" then return tradeText, expires end
+        if category == "generalChat" then return generalText, expires end
     end
     ns.FindDirectRecord = function(_, guid)
         if guid == speaker.guid then return record end
@@ -971,8 +986,27 @@ do
     Approx(general.scale, 0.8, "root badge follows the plate scale")
     Approx(general.alpha, 0.5, "root badge follows the plate fade")
     trade:OnClick()
-    assert(bubble.shown and bubble.anchor == label and bubble.body.text == "Trade [Sample]" and not bubble.mouseEnabled)
+    assert(bubble.shown and bubble.anchor == label and bubble.body.text == "Trade [Sample] and [Another]")
+    assert(not bubble.mouseEnabled and not bubble.body.shown and linkMessages.shown and linkMessages.hyperlinksEnabled)
+    assert(linkMessages.text == "Trade |cnIQ2:|Hitem:1:0::-5|h[Sample]|h|r and |cffa335ee|Hitem:2|h[Another]|h|r")
+    linkMessages:OnHyperlinkClick("item:1:0::-5", "ignored", "LeftButton")
+    assert(#opened == 1 and opened[1].link == "item:1:0::-5" and opened[1].text == "|cnIQ2:|Hitem:1:0::-5|h[Sample]|h|r")
+    linkMessages:OnHyperlinkClick("item:3", "", "LeftButton")
+    linkMessages:OnHyperlinkClick("spell:1", "", "LeftButton")
+    assert(#opened == 1, "Only displayed items may open a tooltip")
+
+    local inspect = SetItemRef
+    SetItemRef = nil
+    trade:OnClick()
+    assert(bubble.body.shown and not linkMessages.shown and bubble.body.text == "Trade [Sample] and [Another]")
+    SetItemRef = inspect
+    generalText = "General |Hspell:5|h[Spell]|h ||Hitem:6||h[Literal]||h |cnIQ2:[Label]|r"
     general:OnClick()
+    assert(bubble.body.shown and bubble.body.text == "General [Spell] ||Hitem:6||h[Literal]||h [Label]")
+    assert(not linkMessages.shown and not linkMessages.text)
+    linkMessages:OnHyperlinkClick("item:1:0::-5", "", "LeftButton")
+    assert(#opened == 1, "A reused bubble must discard its previous item links")
+    generalText = "General line"
     now = 105
     Tick()
     assert(not bubble.shown and bubble.body.text == "")
@@ -1056,6 +1090,7 @@ do
     KnownPlayersSettings.trackGeneralChat, KnownPlayersSettings.trackYells = false, false
     ns.FindDirectRecord, ns.GetRecentChatMessage = nil, nil
     CreateFrame, time, UIParent = originalCreateFrame, originalTime, originalUIParent
+    SetItemRef = originalSetItemRef
 end
 
 -- Accept the client's float round-trip while rolling back significant changes.

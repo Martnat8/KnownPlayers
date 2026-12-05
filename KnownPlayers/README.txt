@@ -27,7 +27,8 @@ SETTINGS
   options together. WoW's Enemy Nameplates option controls hostile units
   separately.
   Under Chat Badges, enable or hide badges and choose whether a click or
-  hover opens the latest remembered message. Bubble duration sets how long
+  hover opens the latest remembered message. Click an item link in a bubble
+  to inspect it. Bubble duration sets how long
   it stays open. Expand Tracked chat channels to opt into Yells, Trade Chat,
   or General Chat, set how long each channel is remembered, and drag to
   change their priority. Tracking can stay on while badges are hidden.

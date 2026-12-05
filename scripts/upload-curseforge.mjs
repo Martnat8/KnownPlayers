@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseVersion } from './version.mjs';
+import { CURSEFORGE_CHANGELOG, curseForgeNotes, parseVersion } from './version.mjs';
 
 const API = 'https://wow.curseforge.com/api';
 const FOREVER_GAME_VERSION = '1.60.1';
@@ -16,11 +16,12 @@ export async function uploadCurseForge(tag, directory, { projectId, token }, req
   if (!token?.trim()) throw new Error('Set the CF_API_TOKEN Actions secret.');
 
   const filename = `KnownPlayers-${tag}.zip`;
-  const [zip, changelog] = await Promise.all([
+  const [zip, publicNotes] = await Promise.all([
     readFile(join(directory, filename)),
-    readFile(join(directory, 'CHANGELOG.md'), 'utf8'),
+    readFile(join(directory, CURSEFORGE_CHANGELOG), 'utf8'),
   ]);
-  if (zip.length === 0 || !changelog.trim()) throw new Error('The release ZIP and changelog must be nonempty.');
+  if (zip.length === 0) throw new Error('The release ZIP must be nonempty.');
+  const changelog = curseForgeNotes(publicNotes, tag.slice(1));
 
   const options = { headers: { 'X-Api-Token': token }, redirect: 'error' };
   const versions = await request(`${API}/game/versions`, { ...options, signal: AbortSignal.timeout(30_000) });

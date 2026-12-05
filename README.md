@@ -111,8 +111,10 @@ Detailed guidance for coding assistants is in [AGENTS.md](AGENTS.md).
 
 Set the `CF_PROJECT_ID` GitHub Actions repository variable to the KnownPlayers CurseForge project ID. Create an author API token in [CurseForge API Tokens](https://authors.curseforge.com/#/settings/api-tokens) and add it as the `CF_API_TOKEN` GitHub Actions secret.
 
-When `CF_PROJECT_ID` is set, the tag workflow submits production releases to CurseForge after publishing to GitHub. Both services receive the same ZIP and changelog. The upload resolves the CurseForge game version for WoW Forever (`1.60.1`). Prereleases publish to GitHub only.
+When `CF_PROJECT_ID` is set, the tag workflow submits production releases to CurseForge for WoW Forever (`1.60.1`) after publishing to GitHub. Both services receive the same ZIP. GitHub uses `CHANGELOG.md`. CurseForge receives only the bullets for the uploaded version from `CHANGELOG-CURSEFORGE.md`.
+
+Before a production release, add short, player-facing bullets under `[Unreleased]` in the CurseForge changelog. The release helper moves them into the new version's section. Prereleases publish to GitHub only and leave the pending CurseForge notes in place.
 
 The CurseForge job logs the submitted file ID. If it fails during the upload, check the CurseForge Files dashboard for the version before rerunning the failed job. CurseForge reviews submissions before making files available.
 
-The repository owner can also run **Validate and release addon** manually on `main` and enter a published production tag. Use this for a release whose file is still missing from CurseForge. The workflow verifies the GitHub ZIP checksum before submitting it.
+The repository owner can also run **Validate and release addon** manually on `main` for a published production release whose file is still missing from CurseForge. The workflow verifies the ZIP checksum against GitHub and uses the matching CurseForge changelog section on `main`.

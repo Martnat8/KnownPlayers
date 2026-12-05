@@ -4,22 +4,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { uploadCurseForge } from './upload-curseforge.mjs';
+import { CURSEFORGE_CHANGELOG } from './version.mjs';
 
 const tag = 'v1.2.3';
 const zipName = `KnownPlayers-${tag}.zip`;
 const zip = Buffer.from([0x50, 0x4b, 0xff, 0x00]);
-const changelog = '# Changelog\n\n- Preserve "quoted" notes.\n';
+const changelog = '- Open "linked" items from chat bubbles.\n- Fix NPC Lists opening blank.';
 const credentials = { projectId: '12345', token: 'synthetic-token' };
 
 async function artifact(t) {
   const directory = await mkdtemp(join(tmpdir(), 'knownplayers-curseforge-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await writeFile(join(directory, zipName), zip);
-  await writeFile(join(directory, 'CHANGELOG.md'), changelog);
+  await writeFile(join(directory, CURSEFORGE_CHANGELOG),
+    `# CurseForge changelog\n\n## [Unreleased]\n\n- Next release.\n\n## [1.2.3] - 2026-12-05\n\n${changelog}\n\n## [1.2.2]\n\n- Previous release.\n`);
+  await writeFile(join(directory, 'CHANGELOG.md'), '# Changelog\n\n- Internal GitHub notes.\n');
   return directory;
 }
 
-test('uploads the ZIP and full changelog for the matching Forever game version', async (t) => {
+test('uploads the ZIP and only the matching release bullets for the Forever game version', async (t) => {
   const directory = await artifact(t);
   const requests = [];
   const request = async (url, options) => {
@@ -61,6 +64,14 @@ test('rejects prereleases and missing configuration before any API request', asy
   await assert.rejects(uploadCurseForge('v1.2.3b4', '.', credentials, unexpected), /production release tag/);
   await assert.rejects(uploadCurseForge(tag, '.', { ...credentials, projectId: '12/34' }, unexpected), /CF_PROJECT_ID/);
   await assert.rejects(uploadCurseForge(tag, '.', { projectId: '12345' }, unexpected), /CF_API_TOKEN/);
+});
+
+test('requires CurseForge notes for the uploaded version before contacting the API', async (t) => {
+  const directory = await artifact(t);
+  const unexpected = () => assert.fail('unexpected network request');
+  await assert.rejects(uploadCurseForge('v1.2.4', directory, credentials, unexpected), { code: 'ENOENT' });
+  await writeFile(join(directory, 'KnownPlayers-v1.2.4.zip'), zip);
+  await assert.rejects(uploadCurseForge('v1.2.4', directory, credentials, unexpected), /exactly one \[1\.2\.4\] section/);
 });
 
 test('does not submit without exactly one valid Forever game version', async (t) => {

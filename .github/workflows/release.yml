@@ -146,7 +146,7 @@ jobs:
           name: curseforge-${{ github.ref_name }}-${{ github.run_attempt }}
           path: |
             KnownPlayers-${{ github.ref_name }}.zip
-            CHANGELOG.md
+            CHANGELOG-CURSEFORGE.md
           if-no-files-found: error
 
       - name: Publish GitHub release
@@ -215,7 +215,7 @@ jobs:
           fi
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$directory"
           printf '%s  %s\n' "${digest#sha256:}" "$directory/$asset" | sha256sum --check --status
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --template '{{.body}}' > "$directory/CHANGELOG.md"
+          cp CHANGELOG-CURSEFORGE.md "$directory/CHANGELOG-CURSEFORGE.md"
 
       - name: Submit production release to CurseForge
         env:

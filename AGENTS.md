@@ -27,6 +27,7 @@
 
 - **Every commit must update `CHANGELOG.md` before committing**, including documentation, tests, tooling, and release commits.
 - Add a concise, descriptive bullet under `## [Unreleased]` and stage the changelog with the corresponding changes. Preserve existing release sections and published history; do not log private player data.
+- Before a production release, write short, player-facing bullets under `## [Unreleased]` in `CHANGELOG-CURSEFORGE.md`. Describe visible features and fixes in plain language. Keep tooling and development details in `CHANGELOG.md`.
 - The shared pre-commit hook checks the staged changelog, not unstaged edits. CI checks every commit in a PR/push, not only the combined diff; do not bypass these safeguards.
 - Keep `VERSION` and all version-bearing metadata unchanged in pull requests. The `pr-version` job rejects version changes; only the project owner creates releases after contributions are merged.
 
@@ -54,5 +55,5 @@
 - After creating the approved local release commit/tag, ask separately before pushing. Use an atomic push such as `git push --atomic origin main vVERSION`, never force-push a release tag.
 - Owner-pushed tags trigger validation and packaging; GitHub release descriptions use the full `CHANGELOG.md`, and `bN` tags are marked as pre-releases. Publishing is tag-triggered, not triggered by ordinary PR merges.
 - Submit only production tags (`vMAJOR.MINOR.PATCH`) to CurseForge, including when uploading manually. Publish `bN` pre-releases to GitHub only.
-- When asking for push approval, name the publishing destinations. The configured release workflow submits the same production ZIP to CurseForge after GitHub publishing. Use its owner-only manual run for a published production release that still needs a CurseForge submission.
+- When asking for push approval, name the publishing destinations. The configured release workflow submits the same production ZIP to CurseForge after GitHub publishing, with only the matching version's notes from `CHANGELOG-CURSEFORGE.md`. Use its owner-only manual run for a published production release that still needs a CurseForge submission.
 - Repository settings must require `pr-version`, `changelog`, and validation on `main`, restrict `v*` tag creation to the owner, block tag updates/deletions, and enable immutable GitHub releases where available. Workflow checks cannot prevent administrators from manually editing releases; do not claim otherwise.

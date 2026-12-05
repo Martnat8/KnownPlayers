@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Keep item links clickable in chat badge bubbles and preserve their item-quality colors.
+- Fix NPC Lists controls sometimes appearing blank until the window is moved or clicked.
+- Tighten the spacing between the Distance & Opacity controls.
+- Publish short, version-specific CurseForge notes from a dedicated changelog and keep the full release history on GitHub.
+
 ## [0.6.0] - 2026-12-05
 
 - Submit production release ZIPs to CurseForge after GitHub publishing, with an owner-only option for existing releases.

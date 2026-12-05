@@ -470,7 +470,7 @@ local function NameplateSliderRow(parent, anchor, option)
     local valueX = rowWidth - buttonWidth - columnGap - valueWidth
     local row = CreateFrame("Frame", nil, parent)
     row:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -6)
-    row:SetSize(rowWidth, 44)
+    row:SetSize(rowWidth, 34)
     local label = Label(row, option.label, 0, -7, "GameFontHighlight")
     label:SetWidth(labelWidth)
     label:SetJustifyH("LEFT")
@@ -483,7 +483,7 @@ local function NameplateSliderRow(parent, anchor, option)
     local valueLabel = Label(row, "", valueX, -7)
     valueLabel:SetWidth(valueWidth)
     valueLabel:SetJustifyH("RIGHT")
-    local status = Label(row, "", sliderX, -28)
+    local status = Label(row, "", sliderX, -22)
 
     local function ReadNumber(getter)
         local ok, value = pcall(getter, option.cvar)
@@ -1175,7 +1175,7 @@ local function BuildNPCPage(parent)
     Label(retention, "Remember for", 3, -8, "GameFontHighlight")
     local function UpdatePageHeight()
         remembered:SetHeight(retentionTop + retention:GetHeight())
-        body:SetHeight(3 * sectionGap + categories:GetHeight() + remembered:GetHeight())
+        SetNaturalContentHeight(page, 3 * sectionGap + categories:GetHeight() + remembered:GetHeight())
     end
     AddRetentionDropdown(retention, "npc", SETTINGS_VALUE_X, UpdatePageHeight)
 
@@ -1196,6 +1196,13 @@ local function BuildNPCPage(parent)
             UpdatePageHeight()
         end,
     })
+    page:HookScript("OnShow", function(self)
+        -- The selected tab is fitted to the window after OnShow.
+        self:SetScript("OnUpdate", function(visiblePage)
+            visiblePage:SetScript("OnUpdate", nil)
+            if scroller.UpdateScrollChildRect then scroller:UpdateScrollChildRect() end
+        end)
+    end)
     return page
 end
 

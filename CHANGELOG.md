@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-05
+
 - Keep item links clickable in chat badge bubbles and preserve their item-quality colors.
 - Fix NPC Lists controls sometimes appearing blank until the window is moved or clicked.
 - Tighten the spacing between the Distance & Opacity controls.

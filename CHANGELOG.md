@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
 - Submit production release ZIPs to CurseForge after GitHub publishing, with an owner-only option for existing releases.
 - Document the production-only CurseForge release policy in `AGENTS.md`.
 - Organize Settings into Nameplates, Map & Minimap, and Saved Data, with a setup notice and collapsible map lists.

@@ -532,6 +532,7 @@ assert(ns.GetRestorePoint("manual") == manual)
 Confirm()
 assert(not ns.GetRestorePoint("manual") and ns.GetRestorePoint("automatic") == automatic)
 Click("Restore Selected")
+local clearRemovalUndo = ns.ClearRemovalUndo
 ns.ClearRemovalUndo = function() end
 ns.InvalidateIdentityIndex = Noop
 ns.PruneUnlinkedBattleNetData = Noop
@@ -709,5 +710,71 @@ for _ = 1, 6 do
 end
 assert(avoidCheckbox.Text:GetText() == "Avoid" and avoidList.TitleText:GetText() == "KnownPlayers - Avoid")
 assert(not KnownPlayersSettings.trackAvoid and not KnownPlayersSettings.useAlternateAvoidName)
+
+do
+    local firstNPCFrame = #frames + 1
+    assert(loadfile("KnownPlayers/NPC.lua"))("KnownPlayers", ns)
+    ns.ClearRemovalUndo = clearRemovalUndo
+    KnownPlayersDB.npcs = {
+        ["1201"] = {name = "Fixture Keeper", favorite = true, firstSeen = time() - 600},
+        ["1202"] = {name = "Fixture Smith", firstSeen = time() - 300,
+            title = "Master Armorer", location = {zone = "Fixture Zone", subzone = "Fixture Subzone"}},
+    }
+    KnownPlayersDB.npcOverrides = {
+        ["1202"] = {name = "Fixture Smith", mode = "hide"},
+        ["1203"] = {name = "Fixture Override", mode = "show"},
+    }
+    ns.OpenPlayerList("npc", settingsPage)
+    local npcList = assert(named.KnownPlayersRememberedNPCsListWindow)
+    assert(npcList:IsShown() and not named.KnownPlayersNPCManagerWindow)
+    assert(HasLabel("2 remembered NPCs (2 shown)") and not HasLabel("Fixture Override"))
+    local originalUnitExists, originalUnitIsPlayer, originalUnitName, originalUnitGUID =
+        UnitExists, UnitIsPlayer, UnitName, UnitGUID
+    function UnitExists(unit) return unit == "target" end
+    function UnitIsPlayer() return false end
+    function UnitName() return "Fixture Keeper" end
+    function UnitGUID() return "Creature-0-0-0-0-1201-0000000001" end
+    ns.GetLocalZone = function() return "Fixture Backfilled Zone" end
+    frames[firstNPCFrame].scripts.OnEvent()
+    UnitExists, UnitIsPlayer, UnitName, UnitGUID = originalUnitExists, originalUnitIsPlayer, originalUnitName, originalUnitGUID
+    assert(KnownPlayersDB.npcs["1201"].location.zone == "Fixture Backfilled Zone")
+    assert(HasLabel("Fixture Backfilled Zone"))
+    local search = edits[#edits]
+    assert(search.parent == npcList)
+    search:SetText(" keeper ")
+    assert(HasLabel("2 remembered NPCs (1 shown)"))
+    search:SetText("Armorer")
+    assert(HasLabel("2 remembered NPCs (1 shown)"))
+    search:SetText("Fixture Subzone")
+    assert(HasLabel("2 remembered NPCs (1 shown)"))
+    search:SetText("1202")
+    local row
+    for _, frame in ipairs(frames) do
+        if frame.nameText and frame.idText and frame:IsVisible() and frame.idText:GetText() == "1202" then row = frame end
+    end
+    assert(row and row.nameText:GetText() == "Fixture Smith")
+    assert(row.titleText:GetText() == "Master Armorer")
+    assert(row.locationText:GetText() == "Fixture Zone\nFixture Subzone")
+    row.favoriteButton.scripts.OnClick()
+    assert(KnownPlayersDB.npcs["1202"].favorite)
+    row.favoriteButton.scripts.OnClick()
+    row.removeButton.scripts.OnClick()
+    assert(not KnownPlayersDB.npcs["1202"] and KnownPlayersDB.npcOverrides["1202"].mode == "hide")
+    assert(npcList.undoButton.enabled)
+    npcList.undoButton.scripts.OnClick()
+    assert(KnownPlayersDB.npcs["1202"].title == "Master Armorer"
+        and KnownPlayersDB.npcs["1202"].location.zone == "Fixture Zone")
+
+    for _, button in ipairs(buttons) do
+        if button.parent == npcList and button:GetText() == "Clear List" then button.scripts.OnClick() end
+    end
+    assert(popup == "KNOWNPLAYERS_CLEAR_REMEMBERED_NPCS")
+    Confirm()
+    assert(KnownPlayersDB.npcs["1201"].favorite and not KnownPlayersDB.npcs["1202"])
+    assert(KnownPlayersDB.npcOverrides["1202"].mode == "hide" and KnownPlayersDB.npcOverrides["1203"].mode == "show")
+    assert(ns.GetRestorePoint("automatic").sections.npcs.records["1202"].name == "Fixture Smith")
+    ns.CloseWindowsFromSettingsPage(settingsPage)
+    assert(not npcList:IsShown())
+end
 
 print("Player list and backup window behavior checks passed.")

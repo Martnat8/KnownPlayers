@@ -88,7 +88,7 @@ local function HandleSlashCommand(message)
             ns.ForgetNPC(id)
             Print("Removed NPC: " .. name)
         else
-            ns.RememberNPC(id, name)
+            ns.RememberNPC(id, name, nil, "target")
             Print("Remembered NPC: " .. name)
         end
         return

@@ -123,6 +123,15 @@ local function Settings(value)
         mapSightingSeconds = LocationMemory,
         knownOnlyNameplates = Boolean, filterNPCNameplates = Boolean,
         nameplatesClickable = Boolean, chatBadgesClickable = Boolean,
+        showChatBadges = Boolean,
+        chatBadgeMessageMode = function(mode)
+            if not ns.IsChatBadgeMessageMode(mode) then Invalid() end
+            return mode
+        end,
+        chatBubbleSeconds = function(seconds)
+            if not ns.IsChatBubbleDuration(seconds) then Invalid() end
+            return seconds
+        end,
         nameDisplayMode = NameMode, npcNameDisplayMode = NameMode,
         playerHealthBarMode = HealthMode, npcHealthBarMode = HealthMode,
         minionHealthBarMode = SummonHealthMode, totemHealthBarMode = SummonHealthMode,
@@ -177,8 +186,16 @@ local function Player(value, localBackup)
     return player
 end
 
+local function NPCLocation(value)
+    local copy = Fields(value, {zone = Name, subzone = Name})
+    if copy.zone or copy.subzone then return copy end
+end
+
 local function NPC(value)
-    return Fields(value, {name = Name, firstSeen = Stamp, lastSeen = Stamp, favorite = Boolean})
+    return Fields(value, {
+        name = Name, firstSeen = Stamp, lastSeen = Stamp, favorite = Boolean,
+        title = Name, location = NPCLocation,
+    })
 end
 
 local function Override(value)
@@ -374,7 +391,7 @@ local function PreserveOmittedTracking(settings)
 end
 
 local OPTIONAL_BACKUP_PREFERENCES = {
-    "useAlternateAvoidName", "chatBadgesClickable",
+    "useAlternateAvoidName", "showChatBadges", "chatBubbleSeconds",
     "minionHealthBarMode", "totemHealthBarMode", "showMinionName", "showTotemName",
     "showGuildLocationWorldMap", "mapLocationCategories", "mapSightingSeconds",
 }
@@ -382,6 +399,9 @@ local OPTIONAL_BACKUP_PREFERENCES = {
 local function PreserveOmittedPreferences(settings)
     for _, key in ipairs(OPTIONAL_BACKUP_PREFERENCES) do
         if settings[key] == nil then settings[key] = KnownPlayersSettings[key] end
+    end
+    if settings.chatBadgeMessageMode == nil and settings.chatBadgesClickable == nil then
+        settings.chatBadgeMessageMode = KnownPlayersSettings.chatBadgeMessageMode
     end
 end
 
@@ -425,6 +445,8 @@ local function MergeNPCs(staged, incoming)
         local existing = staged.records[id]
         if existing then
             existing.name = existing.name or entry.name
+            existing.title = existing.title or entry.title
+            existing.location = existing.location or entry.location
             if entry.firstSeen then existing.firstSeen = math.min(existing.firstSeen or entry.firstSeen, entry.firstSeen) end
             if entry.lastSeen then existing.lastSeen = math.max(existing.lastSeen or entry.lastSeen, entry.lastSeen) end
             existing.favorite = (existing.favorite or entry.favorite) and true or nil

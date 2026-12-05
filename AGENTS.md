@@ -20,6 +20,7 @@
   - Shell lint: `shellcheck scripts/check-changelog.sh .githooks/pre-commit`.
   - Nix changes: `nix flake check --all-systems --no-build`, then exercise affected commands with `nix develop -c ...`.
 - Fix relevant failures before declaring completion; distinguish syntax/tooling checks from actual in-game testing. Never execute a release helper merely to test it against the real repository; regression tests use temporary Git repositories.
+- Include a link to a local, installable ZIP whenever you hand off an addon build. Package the current working tree's addon files under the top-level `KnownPlayers/` directory and use a versioned filename with a descriptive `-test` suffix for development builds.
 - Never publish SavedVariables, character names, BattleTags, credentials, or other private data in code, changelogs, logs, screenshots, or issue reports.
 
 ## Changelog and commits
@@ -52,4 +53,6 @@
 - Before releasing, ensure approved changes and their changelog notes are committed, `main` is synchronized with the intended remote, and checks pass. Confirm the target repository: the publishing workflow additionally requires the tagging actor to equal `github.repository_owner`; do not relax authorization guards or publish to a fork accidentally.
 - After creating the approved local release commit/tag, ask separately before pushing. Use an atomic push such as `git push --atomic origin main vVERSION`, never force-push a release tag.
 - Owner-pushed tags trigger validation and packaging; GitHub release descriptions use the full `CHANGELOG.md`, and `bN` tags are marked as pre-releases. Publishing is tag-triggered, not triggered by ordinary PR merges.
+- Submit only production tags (`vMAJOR.MINOR.PATCH`) to CurseForge, including when uploading manually. Publish `bN` pre-releases to GitHub only.
+- When asking for push approval, name the publishing destinations. The configured release workflow submits the same production ZIP to CurseForge after GitHub publishing. Use its owner-only manual run for a published production release that still needs a CurseForge submission.
 - Repository settings must require `pr-version`, `changelog`, and validation on `main`, restrict `v*` tag creation to the owner, block tag updates/deletions, and enable immutable GitHub releases where available. Workflow checks cannot prevent administrators from manually editing releases; do not claim otherwise.

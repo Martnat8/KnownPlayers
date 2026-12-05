@@ -6,11 +6,12 @@ Restart WoW or run /reload. Type /kp options to open settings.
 Keep a backup of your SavedVariables before installing a new development build.
 
 SETTINGS
-- Settings: enable player and NPC nameplate filtering separately, control the
-  minimap button and world-map location bubbles, and reset preferences
-  without deleting stored characters. Map memory controls how long recent
-  sightings remain on the world map. Lists on the world map controls which
-  categories can appear in the bubbles. Whisper, Trade, and Target start off.
+- Settings: enable player and NPC nameplate filtering separately under
+  Nameplates. Map & Minimap controls the minimap button and world-map bubbles.
+  Map memory controls how long recent sightings remain on the world map.
+  Expand Lists on the world map to choose which categories can appear in the
+  bubbles. Whisper, Trade, and Target start off. Saved Data contains
+  Backup & Restore and Reset Settings. Resetting keeps your saved lists.
   Hover over a zone bubble to preview its roster. Left- or right-click the
   bubble to pin the roster in place, then click it again to close the roster.
   Current party and raid members are excluded. Right-click a player in a
@@ -20,14 +21,19 @@ SETTINGS
   enemy nameplates. Select it again to restore the previous click areas.
   Filtered nameplates are hidden. A plate can stay visible if WoW does not
   let KnownPlayers hide it safely.
-  The Nameplate setup panel lists WoW settings that are off, including
+  The setup notice lists WoW settings that are off, including
   friendly player and NPC nameplates and Always Show Nameplates for
-  visibility outside combat. Enable nameplate settings turns on the listed
+  visibility outside combat. Enable WoW settings turns on the listed
   options together. WoW's Enemy Nameplates option controls hostile units
   separately.
+  Under Chat Badges, enable or hide badges and choose whether a click or
+  hover opens the latest remembered message. Bubble duration sets how long
+  it stays open. Expand Tracked chat channels to opt into Yells, Trade Chat,
+  or General Chat, set how long each channel is remembered, and drag to
+  change their priority. Tracking can stay on while badges are hidden.
 - Player Lists: choose what to track, how long to remember each reason, and
-  which reason takes priority. Drag to set priority within the public chat or
-  other tracker group. Use List beside a category to open its list, then click
+  which reason takes priority. Drag to reorder the categories. Use List
+  beside a category to open its list, then click
   History on a player row. Right-click a player row to whisper or invite that
   character. Green means online and red means offline. Blue indicates a sighting
   within 30 minutes when online status is unknown. Gray also means status is
@@ -51,12 +57,18 @@ SETTINGS
   Use Show note to edit the personal note, then click Save
   to save notes and comma-separated tags. Player lists open sorted by Known
   for, newest first. Most recent first sorts by the latest recorded activity.
-- NPC Lists: check the QuestieDB connection, choose service categories and
-  their priority, and manage remembered NPCs and their retention. NPCs are remembered using the portrait's
-  right-click menu or /kp npctoggle while targeting a creature. Pin an NPC in
-  the manager or portrait menu to keep it from expiring.
-- Appearance: choose name and health-bar display, category colors, nameplate
-  distances, and minimum opacity.
+- NPC Lists: under Nameplate Categories, check the QuestieDB connection,
+  choose categories, and drag to set priority. Below that, use View List
+  under Remembered NPCs to search by name, title, location, or ID. Remember
+  an NPC from the portrait's right-click menu or with /kp npctoggle while
+  targeting it. KnownPlayers saves the NPC's title, zone, and subzone when
+  available. Set inactivity retention with Remember for. Favorite an NPC
+  in the list or portrait menu to keep it from expiring.
+- Appearance: compare player and NPC name and health-bar settings in
+  Names & Health. Adjust nameplate distances and minimum opacity under
+  Distance & Opacity. Expand Minions & Totems inside Names & Health for
+  summon controls.
+  Player and NPC color swatches are below Distance & Opacity.
 
 Use Undo in the lists or /kp undo within 30 seconds of the last individual
 removal. Use Backup & Restore on the Settings tab for bulk clears.
@@ -126,9 +138,9 @@ page displays green for a connected QuestieDB bridge and red otherwise.
 NPC MANAGEMENT & OVERRIDES
 Right-click an NPC target to choose Always Show, Always Hide, or Automatic.
 Overrides take precedence over category settings for NPCs that have a
-nameplate. The NPC Manager shows only manually remembered NPCs and explicit
-visibility overrides; it does not track every NPC encountered. Search the
-saved list, filter by service category, and cycle override modes there.
+nameplate. The Remembered NPCs list shows manually remembered NPCs. Clear
+List keeps favorites, saves a restore point, and preserves visibility
+overrides. Use the portrait menu to change those overrides.
 Blizzard still determines which NPCs have nameplates in range; Always Show
 cannot generate a nameplate for a unit Blizzard has not provided.
 
@@ -149,8 +161,8 @@ refers to your own combat. Health bars fade as you leave combat where the
 addon can update the nameplate. WoW may limit changes to protected frames.
 With Known Only enabled, a player's pets, guardians, and totems follow that
 player's visibility when WoW supplies the owner's identity and a nameplate.
-Appearance has separate toggles for showing friendly totems and other minions,
-alongside independent controls for their names and health bars.
+Expand Minions & Totems inside Names & Health for separate visibility toggles for
+friendly totems and other minions, plus independent name and health-bar controls.
 Each health bar can use Always, In combat, Never, or Default.
 Default follows the player health-bar setting for enabled friendly minions
 and totems while Known Only is active. Other nameplates use WoW's bar by default.

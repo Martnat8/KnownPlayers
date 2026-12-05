@@ -52,6 +52,9 @@ function widget:SetPoint(point, target, relativePoint, x, y)
     if point == "TOPLEFT" then
         self.leftOffset, self.topOffset = x, y
         self.topLeftTarget, self.topLeftPoint = target, relativePoint
+    elseif point == "TOPRIGHT" then
+        self.rightOffset, self.topRightOffset = x, y
+        self.topRightTarget = target
     elseif point == "BOTTOMLEFT" then
         self.bottomLeftTarget, self.bottomLeftPoint, self.bottomLeftOffset = target, relativePoint, y
     elseif point == "BOTTOMRIGHT" then
@@ -64,6 +67,7 @@ function widget:SetText(text) self.text = text end
 function widget:GetText() return self.text end
 function widget:SetChecked(checked) self.checked = checked end
 function widget:GetChecked() return self.checked end
+function widget:SetEnabled(enabled) self.enabled = enabled end
 function widget:SetAllPoints(target) self.allPointsTarget = target end
 function widget:AddMaskTexture(mask) attachedMinimapMask = mask end
 function widget:SetMinMaxValues(minimum, maximum) self.minimum, self.maximum = minimum, maximum end
@@ -195,18 +199,19 @@ for _, frame in ipairs(frames) do
 end
 assert(centeredScroller, "Appearance should make room for the scrollbar when content overflows")
 
-local playerFilter, npcFilter, clickToggle, badgeClickToggle, minimapToggle, backupsButton, resetButton, setupApplyButton
+local playerFilter, npcFilter, clickToggle, badgeToggle, minimapToggle, backupsButton, resetButton, setupApplyButton
+local aboutButton
 local chatKeys = {["Whisper"] = "whisper", ["General Chat"] = "generalChat", ["Trade Chat"] = "tradeChat", ["Yells"] = "yell"}
 local chatRows, targetRow, avoidRow = {}, nil, nil
 for _, frame in ipairs(frames) do
-    if frame.Text and frame.Text.text == "Enable player nameplate filtering" then
+    if frame.Text and frame.Text.text == "Filter player nameplates" then
         playerFilter = frame
-    elseif frame.Text and frame.Text.text == "Enable NPC nameplate filtering" then
+    elseif frame.Text and frame.Text.text == "Filter NPC nameplates" then
         npcFilter = frame
     elseif frame.Text and frame.Text.text == "Clickable nameplates" then
         clickToggle = frame
-    elseif frame.Text and frame.Text.text == "Clickable chat badges" then
-        badgeClickToggle = frame
+    elseif frame.Text and frame.Text.text == "Enable chat badges" then
+        badgeToggle = frame
     elseif frame.Text and frame.parent.tracking == frame and chatKeys[frame.Text.text] then
         chatRows[chatKeys[frame.Text.text]] = frame.parent
     elseif frame.Text and frame.parent.tracking == frame and frame.Text.text == "Target" then
@@ -217,19 +222,17 @@ for _, frame in ipairs(frames) do
         minimapToggle = frame
     elseif frame:GetText() == "Backup & Restore" then
         backupsButton = frame
-    elseif frame:GetText() == "Reset Settings to Defaults" then
+    elseif frame:GetText() == "Reset Settings…" then
         resetButton = frame
-    elseif frame:GetText() == "Enable nameplate settings" then
+    elseif frame:GetText() == "Enable WoW settings" then
         setupApplyButton = frame
+    elseif frame:GetText() == "About" then
+        aboutButton = frame
     end
 end
-assert(playerFilter and npcFilter and playerFilter.topOffset > npcFilter.topOffset,
-    "Both nameplate filtering toggles must be available on the main page")
-assert(clickToggle)
-assert(badgeClickToggle and badgeClickToggle.parent == clickToggle.parent
-    and badgeClickToggle.topOffset < clickToggle.topOffset and badgeClickToggle.leftOffset == clickToggle.leftOffset)
-assert(minimapToggle and minimapToggle.parent == clickToggle.parent
-    and minimapToggle.topOffset < badgeClickToggle.topOffset and minimapToggle.leftOffset == clickToggle.leftOffset)
+assert(playerFilter and npcFilter and playerFilter.topOffset == npcFilter.topOffset
+    and playerFilter.leftOffset < npcFilter.leftOffset, "Both filters should share the primary row")
+assert(clickToggle and clickToggle.leftOffset == playerFilter.leftOffset)
 local homeContent = clickToggle.parent
 local homeScroller = homeContent.parent
 local homePage = homeScroller.parent
@@ -239,23 +242,120 @@ assert(npcFilter.parent == filterHeader and filterHeader.parent == homePage
 assert(filterHeader.topOffset - filterHeader:GetHeight() == homeScroller.topOffset,
     "The filtering controls should sit above the scrolling viewport")
 assert(npcFilter.topOffset - npcFilter:GetHeight() > -filterHeader:GetHeight())
-local versionLabel, repositoryLabel, setupCard, chatMemoryLabel, locationsSection
+local setupCard = assert(setupApplyButton).parent
+local setupHighlight, chatSection, chatDisclosure, chatSummary, locationsSection, dataSection
+for _, texture in ipairs(textures) do
+    if texture.parent == setupCard and texture.layer == "BACKGROUND" then setupHighlight = texture end
+end
+assert(setupHighlight and not setupHighlight:IsShown())
 for _, label in ipairs(fontStrings) do
     local value = label:GetText()
     assert(value ~= "Saved players", "Player Lists should omit the Saved players header")
     if label.parent == homePage or label.parent == clickToggle.parent then
-        assert(value ~= "Minimap" and value ~= "Settings maintenance")
-        if value == "Version " .. ns.AddonVersion then versionLabel = label end
-        if value == "https://github.com/Martnat8/KnownPlayers" then repositoryLabel = label end
+        assert(value ~= "Version " .. ns.AddonVersion and value ~= "https://github.com/Martnat8/KnownPlayers")
     end
-    if value == "Nameplate setup" and label.parent.parent == homeContent then setupCard = label.parent end
-    if value == "Player locations" and label.parent.parent == homeContent then locationsSection = label.parent end
+    if value == "Chat Badges" and label.parent.parent == homeContent then chatSection = label.parent end
+    if value == "Tracked chat channels" then chatDisclosure = label.parent end
+    if label.parent == chatDisclosure and value:match(" selected$") then chatSummary = label end
+    if value == "Map & Minimap" and label.parent.parent == homeContent then locationsSection = label.parent end
+    if value == "Saved Data" and label.parent.parent == homeContent then dataSection = label.parent end
     assert(value ~= "Map counts combine guild reports and recent nearby sightings.")
     assert(value ~= "Chat Memory", "Chat memory must use the category controls")
-    if value == "Chat memory is tied to each chat category’s Remember for setting." then chatMemoryLabel = label end
 end
-assert(chatMemoryLabel and chatMemoryLabel.parent ~= homeContent)
-assert(locationsSection, "Location settings must be in the Settings page's scrolling content")
+assert(chatSection and badgeToggle.parent == chatSection and badgeToggle:GetChecked())
+assert(chatDisclosure.parent == chatSection and chatSummary:GetText() == "0 of 3 selected")
+local chatPanel = chatRows.yell.parent
+assert(chatPanel.parent == chatSection and chatPanel.topLeftTarget == chatDisclosure and not chatPanel:IsShown())
+assert(chatRows.tradeChat.parent == chatPanel and chatRows.generalChat.parent == chatPanel)
+assert(chatRows.whisper.parent == targetRow.parent and targetRow.parent ~= chatPanel)
+assert(locationsSection and minimapToggle.parent == locationsSection, "Group the minimap button with location settings")
+assert(dataSection and backupsButton.parent == dataSection and resetButton.parent == dataSection)
+
+local function AppearanceSections(window)
+    local sections = {}
+    for _, label in ipairs(fontStrings) do
+        if label:GetText() == "Names & Health" then
+            local names = label.parent
+            local body = names.parent
+            if body.parent.parent.parent == window then
+                sections.body, sections.names = body, names
+                break
+            end
+        end
+    end
+    assert(sections.body and sections.names, "Appearance needs a shared player and NPC display section")
+    for _, label in ipairs(fontStrings) do
+        local title, frame = label:GetText(), label.parent
+        if frame.parent == sections.body then
+            assert(title ~= "Category Colors", "Each color box supplies its own heading")
+            if title == "Distance & Opacity" then sections.distance = frame end
+        elseif frame.parent == sections.names then
+            if title == "Minions & Totems" then sections.summonButton = frame end
+        elseif frame.parent and frame.parent.parent == sections.names then
+            if title == "Minions" then sections.summons = frame.parent end
+        elseif frame.parent and frame.parent.parent == sections.body then
+            if title == "Player category colors" then sections.playerColors = frame end
+            if title == "NPC category colors" then sections.npcColors = frame end
+        end
+    end
+    assert(sections.playerColors and sections.npcColors)
+    sections.colors = sections.playerColors.parent
+    assert(sections.summonButton and sections.summons and sections.distance and sections.colors)
+    assert(sections.summonButton.topLeftTarget == sections.names and sections.summons.topLeftTarget == sections.summonButton
+        and sections.summons.topLeftPoint == "BOTTOMLEFT")
+    assert(sections.playerColors.parent == sections.colors and sections.npcColors.parent == sections.colors)
+    return sections
+end
+
+do
+    local appearance = AppearanceSections(settingsPanel)
+    local baseHeight = appearance.body:GetHeight()
+    local namesHeight = appearance.names:GetHeight()
+    local distanceTop = appearance.distance.topOffset
+    local colorsTop = appearance.colors.topOffset
+    assert(not appearance.summons:IsShown() and appearance.colors:IsShown() and not appearance.colors.OnClick)
+    assert(appearance.playerColors:IsShown() and appearance.npcColors:IsShown())
+    assert(colorsTop < distanceTop - appearance.distance:GetHeight())
+    appearance.summonButton:OnClick()
+    assert(appearance.summons:IsShown() and appearance.distance.topOffset < distanceTop)
+    assert(appearance.names:GetHeight() > namesHeight)
+    assert(appearance.body:GetHeight() > baseHeight and appearance.colors:IsShown()
+        and appearance.colors.topOffset < colorsTop)
+    appearance.summonButton:OnClick()
+    assert(not appearance.summons:IsShown() and appearance.distance.topOffset == distanceTop)
+    assert(appearance.names:GetHeight() == namesHeight)
+    assert(appearance.colors:IsShown() and appearance.colors.topOffset == colorsTop
+        and appearance.body:GetHeight() == baseHeight)
+
+    local dropdowns = {}
+    for _, frame in ipairs(frames) do
+        if frame.parent == appearance.names and frame.menuSetup then dropdowns[#dropdowns + 1] = frame end
+    end
+    table.sort(dropdowns, function(a, b)
+        if a.topOffset ~= b.topOffset then return a.topOffset > b.topOffset end
+        return a.leftOffset < b.leftOffset
+    end)
+    assert(#dropdowns == 4 and dropdowns[1].topOffset == dropdowns[2].topOffset
+        and dropdowns[3].topOffset == dropdowns[4].topOffset)
+    assert(dropdowns[1].leftOffset == dropdowns[3].leftOffset
+        and dropdowns[2].leftOffset == dropdowns[4].leftOffset and dropdowns[1].leftOffset < dropdowns[2].leftOffset)
+
+    dropdowns[1].menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
+        if label == "First name" then select(value) end
+    end})
+    assert(dropdowns[1].selectionText() == "First name" and dropdowns[2].selectionText() == "Full name")
+    dropdowns[1].menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
+        if label == "Full name" then select(value) end
+    end})
+    dropdowns[4].menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
+        if label == "In combat" then select(value) end
+    end})
+    assert(dropdowns[3].selectionText() == "Always" and dropdowns[4].selectionText() == "In combat")
+    dropdowns[4].menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
+        if label == "Always" then select(value) end
+    end})
+end
+
 local summonSettingKeys = {
     Minions = {"minionHealthBarMode", "showMinionName", "Show minion name", "Show friendly minions"},
     Totems = {"totemHealthBarMode", "showTotemName", "Show totem name", "Show friendly totems"},
@@ -279,7 +379,7 @@ for _, label in ipairs(fontStrings) do
         assert(visibilityToggle and nameToggle and visibilityToggle.topOffset > nameToggle.topOffset)
         assert(nameToggle and nameToggle:GetChecked(), "name checkbox should start checked")
         assert(dropdown and dropdown.selectionText() == "Default")
-        assert(nameToggle.topOffset - dropdown.topOffset == 53, "health bar spacing should match player and NPC panels")
+        assert(nameToggle.topOffset - dropdown.topOffset == 53, "the health menu should follow the summon name option")
         nameToggle:SetChecked(false)
         nameToggle:OnClick()
         assert(KnownPlayersSettings[nameKey] == false and KnownPlayersSettings[healthKey] == "default")
@@ -300,14 +400,14 @@ for _, label in ipairs(fontStrings) do
 end
 assert(not next(summonSettingKeys), "Appearance needs both minion and totem health-bar controls")
 
-local function RetentionMenu(row)
+local function FirstDropdown(row)
     assert(row)
     for _, frame in ipairs(frames) do
         if frame.parent == row and frame.menuSetup then return frame end
     end
 end
 for _, key in pairs(chatKeys) do
-    local dropdown = assert(RetentionMenu(chatRows[key]))
+    local dropdown = assert(FirstDropdown(chatRows[key]))
     assert(dropdown.selectionText() == (key == "whisper" and "30 seconds" or "1 minute"))
     local memoryOptions = {["30 seconds"] = 30, ["1 minute"] = 60, ["2 minutes"] = 120, ["5 minutes"] = 300}
     dropdown.menuSetup(nil, {CreateRadio = function(_, label, _, select, option)
@@ -324,16 +424,15 @@ end
 local whisperTimer = ns.GetCategoryRetention("whisper")
 whisperTimer.enabled = false
 ns.InitializeDatabase()
-assert(RetentionMenu(chatRows.whisper).selectionText() == "30 seconds")
-assert(RetentionMenu(chatRows.generalChat).selectionText() == "5 minutes")
+assert(FirstDropdown(chatRows.whisper).selectionText() == "30 seconds")
+assert(FirstDropdown(chatRows.generalChat).selectionText() == "5 minutes")
 local targetOptions = {}
-RetentionMenu(targetRow).menuSetup(nil, {CreateRadio = function(_, label) targetOptions[label] = true end})
+FirstDropdown(targetRow).menuSetup(nil, {CreateRadio = function(_, label) targetOptions[label] = true end})
 assert(targetOptions["Forever"] and targetOptions["Custom..."] and targetOptions["1 hour"])
 
 local order = KnownPlayersSettings.nameplateColorOrder
 assert(table.concat(order, ",", 1, 3) == "yell,tradeChat,generalChat")
-assert(chatRows.generalChat.topOffset - avoidRow.topOffset > chatRows.generalChat:GetHeight(),
-    "A divider should leave space between public chat and other trackers")
+local listOrder = table.concat(order, ",", 4)
 local listRows = {}
 for _, frame in ipairs(frames) do
     if frame:GetText() == "List" then listRows[frame.parent] = true end
@@ -346,7 +445,7 @@ for _, texture in ipairs(textures) do
     if texture.parent == priorityBody and texture.layer == "BACKGROUND" then dragGlow = texture end
 end
 assert(dragGlow and not dragGlow:IsShown())
-local priorityScroller = priorityBody.parent
+local priorityScroller = homeScroller
 local cursorX, cursorY = 160, 0
 local function SetCursorAtRow(row) cursorY = (row:GetBottom() + 8) * 2 end
 local scroll = 0
@@ -359,9 +458,11 @@ function priorityScroller:GetBottom() return 40 end
 function priorityScroller:GetVerticalScroll() return scroll end
 function priorityScroller:GetVerticalScrollRange() return 100 end
 function priorityScroller:SetVerticalScroll(offset) scroll = offset end
+function priorityBody:GetTop() return 350 + scroll end
+function priorityBody:GetBottom() return self:GetTop() - self:GetHeight() end
 for _, frame in ipairs(frames) do
     if frame.parent == priorityBody and frame:GetHeight() == 31 then
-        function frame:GetBottom() return priorityScroller:GetTop() + self.topOffset - self:GetHeight() + scroll end
+        function frame:GetBottom() return priorityBody:GetTop() + self.topOffset - self:GetHeight() end
     elseif frame.parent == chatRows.yell and frame.OnDragStart then
         dragHandle = frame
     end
@@ -376,21 +477,25 @@ for _, texture in ipairs(textures) do
 end
 assert(arrowShaft and arrowShaft.height == 13 and arrowTips == 4, "The drag handle should show a vertical double arrow")
 assert(chatRows.yell.tracking.leftOffset > dragHandle.leftOffset)
+local settingsCollapsedHeight = homeContent:GetHeight()
+chatDisclosure:OnClick()
+assert(chatPanel:IsShown() and homeContent:GetHeight() > settingsCollapsedHeight)
 SetCursorAtRow(chatRows.yell)
 dragHandle:OnDragStart()
 assert(dragGlow:IsShown() and dragGlow.allPointsTarget == chatRows.yell)
 cursorY = 82
 priorityBody:OnUpdate(0.1)
 assert(scroll > 0 and order[1] == "yell", "Scrolling while dragging must leave the saved order intact")
-SetCursorAtRow(targetRow)
+cursorY = 180
 dragHandle:OnDragStop()
-assert(not dragGlow:IsShown() and order[1] == "yell", "A drop across the divider should cancel the drag")
+assert(not dragGlow:IsShown() and order[1] == "yell", "Dropping below the chat section should cancel the drag")
 SetCursorAtRow(chatRows.yell)
 dragHandle:OnDragStart()
 SetCursorAtRow(chatRows.generalChat)
 dragHandle:OnDragStop()
 assert(not dragGlow:IsShown() and table.concat(order, ",", 1, 3) == "tradeChat,generalChat,yell",
     "A drop should reorder public chat rows and clear the glow")
+assert(table.concat(order, ",", 4) == listOrder, "Reordering channels should preserve Player Lists priority")
 KnownPlayersSettings.nameplateColorOrder = {"target", "tradeChat", "manual", "generalChat", "yell"}
 ns.InitializeNameplateColors()
 assert(table.concat(KnownPlayersSettings.nameplateColorOrder, ",", 1, 5) == "tradeChat,generalChat,yell,target,manual",
@@ -406,55 +511,103 @@ dragHandle:OnDragStart()
 assert(dragGlow:IsShown())
 dragHandle:OnHide()
 assert(not dragGlow:IsShown() and not priorityBody.OnUpdate, "Hiding the handle should cancel the drag")
+chatDisclosure:OnClick()
+assert(not chatPanel:IsShown() and homeContent:GetHeight() == settingsCollapsedHeight)
 
-local npcPriorityBody, npcHandle, npcGlow
-for _, label in ipairs(fontStrings) do
-    if label:GetText() == "Show category" then npcPriorityBody = label.parent end
-end
-assert(npcPriorityBody)
-for _, frame in ipairs(frames) do
-    if frame.parent and frame.parent.parent == npcPriorityBody and frame.OnDragStart then npcHandle = frame end
-end
-for _, texture in ipairs(textures) do
-    if texture.parent == npcPriorityBody and texture.layer == "BACKGROUND" then npcGlow = texture end
-end
-assert(npcHandle and npcGlow and not npcGlow:IsShown())
-function npcPriorityBody.parent:GetEffectiveScale() return nil end
-npcHandle:OnDragStart()
-assert(npcGlow:IsShown() and npcGlow.allPointsTarget == npcHandle.parent)
-npcHandle:OnDragStop()
-assert(not npcGlow:IsShown())
+do
+    local npcCategories, rememberedHeading, sourceStatus, npcHandle, npcGlow, viewList
+    for _, label in ipairs(fontStrings) do
+        local text = label:GetText()
+        if text == "Show category" then npcCategories = label.parent end
+        if text == "Remembered NPCs" then rememberedHeading = label end
+        if text and text:match("^QuestieDB |c") then sourceStatus = label end
+    end
+    assert(npcCategories and rememberedHeading and sourceStatus.parent == npcCategories)
+    local remembered, npcBody = rememberedHeading.parent, npcCategories.parent
+    assert(remembered.parent == npcBody and remembered.topLeftTarget == npcCategories
+        and remembered.topLeftPoint == "BOTTOMLEFT", "Remembered NPCs belongs below nameplate categories")
+    local retention
+    for _, frame in ipairs(frames) do
+        if frame.parent == remembered and FirstDropdown(frame) then retention = frame end
+    end
+    assert(retention and retention.topOffset < rememberedHeading.topOffset)
+    local dropdown = assert(FirstDropdown(retention))
+    local previous = dropdown.selectionText()
+    local height = npcBody:GetHeight()
+    local function SelectRetention(value)
+        dropdown.menuSetup(nil, {CreateRadio = function(_, label, _, select, entry)
+            if label == value then select(entry) end
+        end})
+        assert(dropdown.selectionText() == value)
+    end
+    SelectRetention("Custom...")
+    assert(npcBody:GetHeight() > height)
+    SelectRetention(previous)
+    assert(npcBody:GetHeight() == height)
 
-assert(backupsButton and backupsButton.parent == homeContent and backupsButton.topLeftTarget == locationsSection
-    and backupsButton.topLeftPoint == "BOTTOMLEFT" and backupsButton.topOffset < 0)
-assert(resetButton and resetButton.parent == homeContent and resetButton.topLeftTarget == backupsButton
-    and resetButton.topLeftPoint == "BOTTOMLEFT")
-assert(versionLabel and versionLabel.parent == homeContent and versionLabel.topLeftTarget == resetButton)
-assert(repositoryLabel and repositoryLabel.parent == homeContent and repositoryLabel.topLeftTarget == versionLabel)
-local function FooterBottom()
-    return locationsSection.topOffset - locationsSection:GetHeight()
-        + backupsButton.topOffset - backupsButton:GetHeight() + resetButton.topOffset - resetButton:GetHeight()
-        + versionLabel.topOffset - versionLabel:GetStringHeight() + repositoryLabel.topOffset - repositoryLabel:GetStringHeight()
-end
-local function CheckSectionGaps(filteringBottom)
-    local above = filteringBottom - clickToggle.topOffset
-    local below = homeContent:GetHeight() + FooterBottom()
-    assert(above >= 18 and above == below, "the two sections must leave equal space around the options")
-    assert(locationsSection.topOffset < minimapToggle.topOffset - minimapToggle:GetHeight())
+    for _, frame in ipairs(frames) do
+        assert(frame:GetText() ~= "NPC Manager")
+        if frame.parent == remembered and frame:GetText() == "View List" then viewList = frame end
+        if frame.parent and frame.parent.parent == npcCategories and frame.OnDragStart then npcHandle = frame end
+    end
+    for _, texture in ipairs(textures) do
+        if texture.parent == npcCategories and texture.layer == "BACKGROUND" then npcGlow = texture end
+    end
+    assert(npcHandle and npcGlow and not npcGlow:IsShown())
+    local npcScroller = npcBody.parent
+    function npcScroller:GetEffectiveScale() return nil end
+    npcHandle:OnDragStart()
+    assert(npcGlow:IsShown() and npcGlow.allPointsTarget == npcHandle.parent)
+    npcHandle:OnDragStop()
+    assert(not npcGlow:IsShown())
+
+    assert(viewList and viewList.topRightTarget == remembered)
+    assert(sourceStatus:GetText() == "QuestieDB |cffff5454not connected|r")
+    local originalQuestieDB = LibQuestieDB
+    LibQuestieDB = {RequireContract = function(contract) return contract == 4 end,
+        Npc = {GetAll = function() end}, Enum = {npcFlags = {}}}
+    settingsPanel.Tabs[2]:OnClick()
+    assert(sourceStatus:GetText() == "QuestieDB |cff59ff73connected|r")
+    LibQuestieDB = originalQuestieDB
+
+    viewList:OnClick()
+    local rememberedWindow
+    for _, frame in ipairs(frames) do
+        if frame.name == "KnownPlayersRememberedNPCsListWindow" then
+            rememberedWindow = frame
+        end
+        assert(frame.name ~= "KnownPlayersNPCManagerWindow")
+    end
+    local npcPage = npcScroller.parent
+    assert(rememberedWindow and rememberedWindow:IsShown() and rememberedWindow.settingsPage == npcPage)
+    settingsPanel.Tabs[4]:OnClick()
+    assert(not rememberedWindow:IsShown(), "Leaving NPC Lists closes the saved NPC list")
 end
 
+assert(backupsButton.topLeftTarget == dataSection and resetButton.topRightTarget == dataSection
+    and backupsButton.topOffset == resetButton.topRightOffset, "Keep backup and reset on the same row")
+assert(StaticPopupDialogs.KNOWNPLAYERS_RESET_SETTINGS.text:find("Your saved player and NPC lists will be kept.", 1, true))
+local function CheckSettingsLayout(setupBottom)
+    assert(clickToggle.topOffset < setupBottom)
+    assert(chatSection.topOffset < clickToggle.topOffset - clickToggle:GetHeight())
+    assert(locationsSection.topOffset < chatSection.topOffset - chatSection:GetHeight())
+    assert(dataSection.topOffset < locationsSection.topOffset - locationsSection:GetHeight())
+    local bottomPadding = homeContent:GetHeight() + dataSection.topOffset - dataSection:GetHeight()
+    assert(bottomPadding > 0 and bottomPadding <= 20, "The scrolling content should end just below Saved Data")
+end
+
+local collapsedHeight = homeContent:GetHeight()
 homeScroller:SetHeight(650)
 homeScroller:OnSizeChanged()
-CheckSectionGaps(0)
-assert(homeContent:GetHeight() == homeScroller:GetHeight())
+CheckSettingsLayout(0)
+assert(homeContent:GetHeight() == collapsedHeight, "A taller viewport should not insert space between sections")
 homeScroller:SetHeight(180)
 homeScroller:OnSizeChanged()
-local collapsedFooter = FooterBottom()
 npcFilter:SetChecked(true)
 npcFilter:OnClick()
-assert(setupCard and setupCard:IsShown() and homeContent:GetHeight() > homeScroller:GetHeight())
-CheckSectionGaps(setupCard.topOffset - setupCard:GetHeight())
-assert(FooterBottom() < collapsedFooter, "The actions should move down with expanding settings content")
+assert(setupCard:IsShown() and not setupHighlight:IsShown() and homeContent:GetHeight() > collapsedHeight,
+    "QuestieDB guidance should appear without a WoW settings alert")
+CheckSettingsLayout(setupCard.topOffset - setupCard:GetHeight())
 assert(filterHeader:IsShown() and playerFilter:IsShown() and npcFilter:IsShown())
 local readNameplateSetting, enableNameplateSettings = ns.GetNameplateSetting, ns.EnableNameplateSettings
 local applied
@@ -465,28 +618,59 @@ ns.EnableNameplateSettings = function(pending)
     return true
 end
 npcFilter:OnClick()
-assert(setupApplyButton and setupApplyButton.parent == setupCard and setupApplyButton:IsShown())
+assert(setupApplyButton:IsShown() and setupHighlight:IsShown())
 setupApplyButton:OnClick()
-assert(applied and not setupApplyButton:IsShown())
+assert(applied and not setupApplyButton:IsShown() and not setupHighlight:IsShown())
 ns.GetNameplateSetting, ns.EnableNameplateSettings = readNameplateSetting, enableNameplateSettings
 npcFilter:SetChecked(false)
 npcFilter:OnClick()
 assert(not setupCard:IsShown())
-CheckSectionGaps(0)
+assert(homeContent:GetHeight() == collapsedHeight)
+CheckSettingsLayout(0)
 assert(clickToggle:GetChecked() and hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
-assert(badgeClickToggle:GetChecked() and badgeClickToggle.parent == clickToggle.parent)
+local messageModeDropdown, bubbleDurationDropdown
+for _, frame in ipairs(frames) do
+    if frame.parent == chatSection and frame.menuSetup then
+        if frame.selectionText() == "On click" then messageModeDropdown = frame
+        elseif frame.selectionText() == "5 seconds" then bubbleDurationDropdown = frame end
+    end
+end
+assert(messageModeDropdown.enabled and bubbleDurationDropdown.enabled)
+local function Choose(dropdown, text)
+    dropdown.menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
+        if label == text then select(value) end
+    end})
+    assert(dropdown.selectionText() == text)
+end
 clickToggle:SetChecked(false)
 clickToggle:OnClick()
 assert(not KnownPlayersSettings.nameplatesClickable and hitTestInsets[0][1] > 100 and hitTestInsets[1][4] > 100)
-assert(KnownPlayersSettings.chatBadgesClickable)
-badgeClickToggle:SetChecked(false)
-badgeClickToggle:OnClick()
-assert(not KnownPlayersSettings.chatBadgesClickable and not KnownPlayersSettings.nameplatesClickable
-    and hitTestInsets[0][1] > 100 and hitTestInsets[1][4] > 100)
+assert(KnownPlayersSettings.chatBadgeMessageMode == "click")
+Choose(messageModeDropdown, "On hover")
+Choose(bubbleDurationDropdown, "10 seconds")
+assert(KnownPlayersSettings.chatBadgeMessageMode == "hover" and KnownPlayersSettings.chatBubbleSeconds == 10)
+Choose(messageModeDropdown, "Off")
+assert(messageModeDropdown.enabled and not bubbleDurationDropdown.enabled)
+Choose(messageModeDropdown, "On hover")
+badgeToggle:SetChecked(false)
+badgeToggle:OnClick()
+assert(not KnownPlayersSettings.showChatBadges and not messageModeDropdown.enabled and not bubbleDurationDropdown.enabled)
+chatDisclosure:OnClick()
+local yellToggle = chatRows.yell.tracking
+yellToggle:SetChecked(true)
+yellToggle:OnClick()
+assert(chatPanel:IsShown() and KnownPlayersSettings.trackYells and chatSummary:GetText() == "1 of 3 selected")
+Choose(FirstDropdown(chatRows.yell), "2 minutes")
+yellToggle:SetChecked(false)
+yellToggle:OnClick()
+chatDisclosure:OnClick()
+badgeToggle:SetChecked(true)
+badgeToggle:OnClick()
+assert(KnownPlayersSettings.showChatBadges and messageModeDropdown.enabled and bubbleDurationDropdown.enabled)
 clickToggle:SetChecked(true)
 clickToggle:OnClick()
 assert(KnownPlayersSettings.nameplatesClickable and hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
-assert(not KnownPlayersSettings.chatBadgesClickable)
+assert(KnownPlayersSettings.chatBadgeMessageMode == "hover" and KnownPlayersSettings.chatBubbleSeconds == 10)
 
 local npcDistanceSlider, appearanceEvents
 for _, frame in ipairs(frames) do
@@ -529,7 +713,7 @@ local function OpenLocationControls(window)
         if tab:GetText() == "Settings" then
             tab:OnClick()
             for _, frame in ipairs(frames) do
-                if frame.Text and frame.Text:GetText() == "Show player location bubbles on the world map" then
+                if frame.Text and frame.Text:GetText() == "Show world map bubbles" then
                     local page = frame.parent.parent.parent.parent
                     if page.parent == window then
                         assert(page:IsShown())
@@ -543,16 +727,21 @@ local function OpenLocationControls(window)
 end
 
 local function WorldMapListToggles(section)
-    local box
+    local disclosure, summary, box
     for _, label in ipairs(fontStrings) do
         if label:GetText() == "Lists on the world map" and label.parent.parent == section then
-            box = label.parent
+            disclosure = label.parent
         end
     end
-    assert(box, "the map lists should have their own box")
+    assert(disclosure and disclosure.OnClick, "the map lists should have a disclosure button")
+    for _, label in ipairs(fontStrings) do
+        if label.parent == disclosure and label:GetText():match(" selected$") then summary = label end
+    end
+    assert(summary, "show how many map lists are selected")
     local toggles, columns, count = {}, {}, 0
     for _, frame in ipairs(frames) do
-        if frame.parent == box and frame.Text then
+        if frame.parent == section and frame.topLeftTarget == disclosure then box = frame end
+        if box and frame.parent == box and frame.Text then
             toggles[frame.Text:GetText()] = frame
             columns[frame.leftOffset] = (columns[frame.leftOffset] or 0) + 1
             count = count + 1
@@ -564,7 +753,7 @@ local function WorldMapListToggles(section)
     local right = toggles[ns.GetPlayerCategoryLabel(order[2])]
     assert(left.leftOffset < right.leftOffset and left.topOffset == right.topOffset)
     assert(columns[left.leftOffset] == 5 and columns[right.leftOffset] == 4)
-    return toggles
+    return toggles, disclosure, box, summary
 end
 
 local bubbleToggle = OpenLocationControls(settingsPanel)
@@ -580,14 +769,26 @@ assert(KnownPlayersSettings.showGuildLocationWorldMap)
 bubbleToggle:SetChecked(false)
 bubbleToggle:OnClick()
 assert(not KnownPlayersSettings.showGuildLocationWorldMap)
-local mapListToggles = WorldMapListToggles(bubbleToggle.parent)
+local mapListToggles, listsDisclosure, listsBox, listsSummary = WorldMapListToggles(bubbleToggle.parent)
+assert(not listsBox:IsShown() and listsSummary:GetText() == "6 of 9 selected")
+assert(minimapToggle.topOffset > bubbleToggle.topOffset and bubbleToggle.topOffset > mapMemoryDropdown.topOffset)
+listsDisclosure:OnClick()
+assert(listsBox:IsShown() and homeContent:GetHeight() > collapsedHeight)
+CheckSettingsLayout(0)
 for label, toggle in pairs(mapListToggles) do
     assert(toggle:GetChecked() == (label ~= "Whisper" and label ~= "Trade" and label ~= "Target"))
 end
 mapListToggles.Trade:SetChecked(true)
 mapListToggles.Trade:OnClick()
 assert(KnownPlayersSettings.mapLocationCategories.trade)
+assert(listsSummary:GetText() == "7 of 9 selected")
+listsDisclosure:OnClick()
+assert(not listsBox:IsShown() and homeContent:GetHeight() == collapsedHeight)
+assert(mapListToggles.Trade:GetChecked() and listsSummary:GetText() == "7 of 9 selected")
 assert(mapMemoryDropdown and mapMemoryDropdown.selectionText() == "1 minute")
+assert(mapMemoryDropdown.leftOffset == messageModeDropdown.leftOffset
+    and messageModeDropdown.leftOffset == bubbleDurationDropdown.leftOffset
+    and mapMemoryDropdown:GetWidth() == bubbleDurationDropdown:GetWidth())
 mapMemoryDropdown.menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
     if label == "5 minutes" then select(value) end
 end})
@@ -657,11 +858,45 @@ activeScroller:OnScrollRangeChanged(0, 0)
 assert(not activeScroller.mouseWheelEnabled)
 local windowToggle = OpenLocationControls(settingsWindow)
 assert(not windowToggle:GetChecked())
-local windowMapToggles = WorldMapListToggles(windowToggle.parent)
+local windowMapToggles, windowDisclosure, windowLists, windowSummary = WorldMapListToggles(windowToggle.parent)
+assert(not windowLists:IsShown() and windowSummary:GetText() == "7 of 9 selected")
+local closedWindowHeight = settingsWindow:GetHeight()
+windowDisclosure:OnClick()
+assert(windowLists:IsShown() and settingsWindow:GetHeight() > closedWindowHeight)
+assert(settingsWindow:GetHeight() == UnclippedWindowHeight(assert(ActiveStandalonePage())))
 assert(windowMapToggles.Trade:GetChecked())
 windowMapToggles.Trade:SetChecked(false)
 windowMapToggles.Trade:OnClick()
 assert(KnownPlayersSettings.mapLocationCategories.trade == false and not mapListToggles.Trade:GetChecked())
+assert(listsSummary:GetText() == "6 of 9 selected" and windowSummary:GetText() == "6 of 9 selected")
+windowDisclosure:OnClick()
+assert(not windowLists:IsShown() and settingsWindow:GetHeight() == closedWindowHeight)
+
+do
+    UIParent:SetHeight(1800)
+    UIParent:OnSizeChanged()
+    settingsWindow.Tabs[3]:OnClick()
+    local appearance = AppearanceSections(settingsWindow)
+    local page = assert(ActiveStandalonePage())
+    local height = settingsWindow:GetHeight()
+    assert(height == UnclippedWindowHeight(page))
+    appearance.summonButton:OnClick()
+    assert(appearance.summons:IsShown() and appearance.colors:IsShown() and settingsWindow:GetHeight() > height)
+    assert(settingsWindow:GetHeight() == UnclippedWindowHeight(page))
+    UIParent:SetHeight(480)
+    UIParent:OnSizeChanged()
+    assert(settingsWindow:GetHeight() == 360)
+    local scroller = appearance.body.parent
+    scroller:OnScrollRangeChanged(0, UnclippedWindowHeight(page) - settingsWindow:GetHeight())
+    assert(scroller.mouseWheelEnabled)
+    UIParent:SetHeight(1800)
+    UIParent:OnSizeChanged()
+    appearance.summonButton:OnClick()
+    assert(not appearance.summons:IsShown() and appearance.colors:IsShown() and settingsWindow:GetHeight() == height)
+    UIParent:SetHeight(1200)
+    UIParent:OnSizeChanged()
+end
+
 local function CheckDefaultTab(expectedTab, message)
     settingsWindow:Hide()
     settingsPanel:Hide()
@@ -690,3 +925,50 @@ nativeNameplates.nameplateShowFriendlyNpcs = "1"
 CheckDefaultTab(1, "open Player Lists when Nameplate setup only has informational notes")
 KnownPlayersSettings.knownOnlyNameplates = false
 CheckDefaultTab(4, "open Settings when player nameplate filtering is disabled")
+
+do
+    assert(aboutButton and aboutButton.parent == homePage)
+    aboutButton:OnClick()
+    local about = assert(homePage.aboutWindow)
+    local versionLabel, repositoryLabel, summary, npcHelp
+    for _, label in ipairs(fontStrings) do
+        if label.parent.parent and label.parent.parent.parent == about then
+            if label:GetText() == "Version " .. ns.AddonVersion then versionLabel = label end
+            if label:GetText() == "https://github.com/Martnat8/KnownPlayers" then repositoryLabel = label end
+            if (label:GetText() or ""):find("familiar faces in WoW Forever", 1, true) then summary = label end
+            if (label:GetText() or ""):find("saved titles and locations", 1, true) then npcHelp = label end
+        end
+    end
+    assert(versionLabel and repositoryLabel, "About should show the version and repository")
+    assert(summary and npcHelp, "About should describe the addon and saved NPC details")
+end
+
+do
+    local npcID, title = "12001", "Fixture Quartermaster"
+    function UnitExists(unit) return unit == "target" end
+    function UnitIsPlayer() return false end
+    function UnitName() return "Fixture NPC" end
+    function UnitGUID() return "Creature-0-0-0-0-" .. npcID .. "-0000000001" end
+    function GetRealZoneText() return "Fixture Zone" end
+    function GetSubZoneText() return "Fixture Subzone" end
+    C_TooltipInfo = {GetUnit = function()
+        return {lines = {{leftText = UnitName()}, {leftText = title}}}
+    end}
+    SlashCmdList.KNOWNPLAYERS("npctoggle")
+    local saved = KnownPlayersDB.npcs[npcID]
+    assert(saved and saved.title == title and saved.location.zone == "Fixture Zone"
+        and saved.location.subzone == "Fixture Subzone")
+
+    local menuBuilder
+    Menu = {ModifyMenu = function(tag, build)
+        assert(tag == "MENU_UNIT_TARGET")
+        menuBuilder = build
+    end}
+    ns.InitializeNPCMenu()
+    npcID, title = "12002", "Level 60"
+    local actions = {}
+    menuBuilder(nil, {CreateDivider = Noop, CreateTitle = Noop,
+        CreateButton = function(_, label, callback) actions[label] = callback end}, {unit = "target"})
+    actions["Remember NPC"]()
+    assert(KnownPlayersDB.npcs[npcID].title == nil and KnownPlayersDB.npcs[npcID].location.zone == "Fixture Zone")
+end

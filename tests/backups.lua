@@ -36,7 +36,10 @@ local record = ns.RememberPlayer(key, "manual", NOW - 10, guid)
 record.note, record.tags, record.favorite = "Original note", "Trader", true
 ns.SetActiveGuild(42)
 ns.RememberPlayer(key, "guild", NOW - 5, guid)
-KnownPlayersDB.npcs["42"] = {name = "Example Vendor", firstSeen = NOW - 100, lastSeen = NOW}
+KnownPlayersDB.npcs["42"] = {
+    name = "Example Vendor", firstSeen = NOW - 100, lastSeen = NOW, title = "Example Title",
+    location = {zone = "Example Zone", subzone = "Example Subzone"},
+}
 KnownPlayersDB.npcOverrides["42"] = {name = "Example Vendor", mode = "show", firstSeen = NOW}
 KnownPlayersDB.bnetCharacters["Example#0000"] = {[key] = {name = "Synthetic-Friend", realm = "CAMWOW1", guid = guid}}
 KnownPlayersSettings.showMinimapButton = false
@@ -61,7 +64,8 @@ assert(manual.sections.players.records[key].encounterLastLogged.manual == NOW - 
 local settingsOnly = assert(ns.ReadBackup(assert(ns.ExportBackup({settings = true}))))
 assert(settingsOnly.sections.settings.showMinimapButton == false)
 assert(settingsOnly.sections.settings.nameplatesClickable == false)
-assert(settingsOnly.sections.settings.chatBadgesClickable == true)
+assert(settingsOnly.sections.settings.showChatBadges and settingsOnly.sections.settings.chatBadgeMessageMode == "click"
+    and settingsOnly.sections.settings.chatBubbleSeconds == 5)
 assert(settingsOnly.sections.settings.minionHealthBarMode == "combat"
     and settingsOnly.sections.settings.totemHealthBarMode == "never")
 assert(settingsOnly.sections.settings.showMinionName == true and settingsOnly.sections.settings.showTotemName == false)
@@ -88,6 +92,9 @@ assert(ns.MergeBackupPlayers(staged, portable.sections.players.records) == 0)
 assert(next(staged[key].encounters) == encounterID and next(staged[key].encounters, encounterID) == nil)
 assert(portable.sections.players.records[key].guildMemberships["42"].firstSeen == NOW - 5)
 assert(portable.sections.npcs.overrides["42"].mode == "show")
+local portableNPC = portable.sections.npcs.records["42"]
+assert(portableNPC.title == "Example Title" and portableNPC.location.zone == "Example Zone"
+    and portableNPC.location.subzone == "Example Subzone")
 assert(ns.DescribeBackup(portable, {players = true, npcs = true}) == "1 player record, 1 saved NPC, 1 NPC override")
 
 local oldCodec = C_EncodingUtil
@@ -132,6 +139,7 @@ ns.InvalidateIdentityIndex()
 local current = ns.RememberPlayer(renamed, "trade", NOW, guid)
 current.note, current.tags = "Current note", "Guild"
 KnownPlayersDB.npcs["42"].firstSeen = NOW - 10
+KnownPlayersDB.npcs["42"].title, KnownPlayersDB.npcs["42"].location = nil, nil
 KnownPlayersDB.npcOverrides["42"].mode = "hide"
 local applied, skipped = ns.ApplyBackup(portable, {players = true, npcs = true}, "merge", false)
 assert(applied and skipped == 0)
@@ -140,6 +148,8 @@ assert(merged.note == "Current note" and merged.tags == "Guild, Trader" and merg
 assert(merged.encounters[encounterID].kind == "manual")
 assert(ns.PlayerHasCategory(merged, "manual") and ns.PlayerHasCategory(merged, "trade") and ns.PlayerHasCategory(merged, "guild"))
 assert(KnownPlayersDB.npcs["42"].firstSeen == NOW - 100 and KnownPlayersDB.npcOverrides["42"].mode == "hide")
+assert(KnownPlayersDB.npcs["42"].title == "Example Title"
+    and KnownPlayersDB.npcs["42"].location.subzone == "Example Subzone")
 assert(KnownPlayersDB.players[key] == nil and KnownPlayersDB.players[renamed] == merged)
 
 assert(ns.ApplyBackup(manual, {players = true}, "replace", true))
@@ -444,14 +454,17 @@ KnownPlayersSettings.useAlternateAvoidName = false
 assert(ns.ApplyBackup(renamedListBackup, {settings = true}, "merge", false))
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags")
 local olderSettings = {version = 1, created = NOW, sections = {settings = {showMinimapButton = false}}}
-KnownPlayersSettings.chatBadgesClickable = false
+KnownPlayersSettings.showChatBadges = false
+KnownPlayersSettings.chatBadgeMessageMode = "hover"
+KnownPlayersSettings.chatBubbleSeconds = 10
 KnownPlayersSettings.mapLocationCategories = {trade = true, guild = false}
 KnownPlayersSettings.showGuildLocationWorldMap = true
 KnownPlayersSettings.mapSightingSeconds = 900
 KnownPlayersSettings.minionHealthBarMode, KnownPlayersSettings.totemHealthBarMode = "never", "always"
 KnownPlayersSettings.showMinionName = false
 assert(ns.ApplyBackup(olderSettings, {settings = true}, "merge", false))
-assert(KnownPlayersSettings.chatBadgesClickable == false)
+assert(not KnownPlayersSettings.showChatBadges and KnownPlayersSettings.chatBadgeMessageMode == "hover"
+    and KnownPlayersSettings.chatBubbleSeconds == 10)
 assert(KnownPlayersSettings.showGuildLocationWorldMap and KnownPlayersSettings.mapLocationCategories.trade
     and KnownPlayersSettings.mapLocationCategories.guild == false)
 assert(KnownPlayersSettings.mapSightingSeconds == 900)
@@ -460,6 +473,9 @@ assert(locationsBackup.sections.settings.mapLocationCategories.trade == true
     and locationsBackup.sections.settings.mapLocationCategories.guild == false)
 assert(locationsBackup.sections.settings.showGuildLocationWorldMap == true)
 assert(locationsBackup.sections.settings.mapSightingSeconds == 900)
+assert(locationsBackup.sections.settings.showChatBadges == false
+    and locationsBackup.sections.settings.chatBadgeMessageMode == "hover"
+    and locationsBackup.sections.settings.chatBubbleSeconds == 10)
 locationsBackup.sections.settings.mapLocationCategories = {target = true, manual = false}
 locationsBackup.sections.settings.mapSightingSeconds = 300
 assert(ns.ApplyBackup(locationsBackup, {settings = true}, "replace", false))
@@ -467,6 +483,10 @@ assert(KnownPlayersSettings.showGuildLocationWorldMap and KnownPlayersSettings.m
     and KnownPlayersSettings.mapLocationCategories.manual == false and KnownPlayersSettings.mapLocationCategories.trade == nil)
 assert(KnownPlayersSettings.mapSightingSeconds == 300)
 assert(KnownPlayersSettings.minionHealthBarMode == "never" and KnownPlayersSettings.totemHealthBarMode == "always")
+olderSettings.sections.settings.chatBadgesClickable = false
+assert(ns.ApplyBackup(olderSettings, {settings = true}, "merge", false))
+assert(KnownPlayersSettings.chatBadgeMessageMode == "off" and not KnownPlayersSettings.showChatBadges
+    and KnownPlayersSettings.chatBubbleSeconds == 10 and KnownPlayersSettings.chatBadgesClickable == nil)
 assert(KnownPlayersSettings.showMinionName == false and KnownPlayersSettings.showTotemName == true)
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags" and ns.PlayerHasCategory(ns.GetPlayer(avoidedKey), "avoid"))
 

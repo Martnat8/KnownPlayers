@@ -119,24 +119,6 @@ local function SuppressNativeName(frame)
     return true
 end
 
--- NPCs have optional role/title text rather than player guild memberships.
--- Only read a tooltip subtitle when the client exposes one safely.
-local function GetNPCTitle(unit)
-    if not C_TooltipInfo or type(C_TooltipInfo.GetUnit) ~= "function" then return nil end
-    local ok, tooltip = pcall(C_TooltipInfo.GetUnit, unit)
-    if not ok or type(tooltip) ~= "table" or type(tooltip.lines) ~= "table" then return nil end
-    local offset = tonumber(type(GetCVar) == "function" and GetCVar("colorblindMode")) or 0
-    local line = tooltip.lines[2 + offset]
-    local value = line and line.leftText
-    value = ns.SafeString(value)
-    if not value then return nil end
-    -- Do not mistake level information for an NPC title.
-    local levelText = (UNIT_LEVEL_TEMPLATE or "Level %d"):lower()
-    local pattern = "^" .. levelText:gsub("%%d", ".+"):gsub("%%s", ".+")
-    if value:lower():match(pattern) then return nil end
-    return value
-end
-
 local chatBubble
 
 local function HideChatBubble(labels)
@@ -144,7 +126,7 @@ local function HideChatBubble(labels)
         chatBubble:Hide()
         chatBubble.body:SetText("")
         chatBubble:ClearAllPoints()
-        chatBubble.labels, chatBubble.guid, chatBubble.category = nil, nil, nil
+        chatBubble.labels, chatBubble.guid, chatBubble.category, chatBubble.mode = nil, nil, nil, nil
     end
 end
 
@@ -183,9 +165,10 @@ local function CreateNameLabel(plate, fontObject)
     return label
 end
 
-local function ShowChatBubble(plate, labels, category)
+local function ShowChatBubble(plate, labels, category, mode)
     local frame, unit, guid = labels.frame, labels.unit, labels.chatGUID
-    if not KnownPlayersSettings or not KnownPlayersSettings.chatBadgesClickable
+    if not KnownPlayersSettings or not KnownPlayersSettings.showChatBadges
+        or KnownPlayersSettings.chatBadgeMessageMode ~= mode
         or activeNameLabels[plate] ~= labels or IsProtected(plate) or plate.UnitFrame ~= frame
         or ns.SafeString(plate.unitToken) ~= unit or not labels.name:IsVisible()
         or not guid or ns.SafeUnitGUID(unit) ~= guid or not ns.GetRecentChatMessage then return end
@@ -223,17 +206,21 @@ local function ShowChatBubble(plate, labels, category)
     local width = math.max(44, math.min(280, body:GetUnboundedStringWidth()))
     body:SetWidth(width)
     chatBubble:SetSize(width + 20, body:GetStringHeight() + 18)
-    chatBubble.labels, chatBubble.guid, chatBubble.category = labels, guid, category
+    chatBubble.labels, chatBubble.guid, chatBubble.category, chatBubble.mode = labels, guid, category, mode
     if not pcall(chatBubble.SetPoint, chatBubble, "BOTTOM", labels.name, "TOP", 0, 8) then
         HideChatBubble(labels)
         return
     end
-    chatBubble.expires = math.min(time() + 5, expires)
+    chatBubble.expires = math.min(time() + KnownPlayersSettings.chatBubbleSeconds, expires)
     chatBubble:Show()
 end
 
 local function OnChatBadgeClick(button)
-    if button.labels then ShowChatBubble(button.plate, button.labels, button.category) end
+    if button.labels then ShowChatBubble(button.plate, button.labels, button.category, "click") end
+end
+
+local function OnChatBadgeEnter(button)
+    if button.labels then ShowChatBubble(button.plate, button.labels, button.category, "hover") end
 end
 
 local function SetChatBadges(plate, labels, chat)
@@ -251,6 +238,7 @@ local function SetChatBadges(plate, labels, chat)
             button:SetFrameStrata("MEDIUM")
             button:RegisterForClicks("LeftButtonUp")
             button:SetScript("OnClick", OnChatBadgeClick)
+            button:SetScript("OnEnter", OnChatBadgeEnter)
             labels.chatButtons[i] = button
         end
         button.plate, button.labels = plate, labels
@@ -390,7 +378,8 @@ local function UpdateNameLabelAppearance(plate, labels, delta)
     labels.name:SetShown(visible == true)
     if labels.subtitle then labels.subtitle:SetShown(visible == true and labels.hasSubtitle) end
     if chatBubble and chatBubble.labels == labels then
-        if not visible or not KnownPlayersSettings.chatBadgesClickable
+        if not visible or not KnownPlayersSettings.showChatBadges
+            or KnownPlayersSettings.chatBadgeMessageMode ~= chatBubble.mode
             or chatBubble.expires <= time() or chatBubble.guid ~= labels.chatGUID
             or ns.SafeUnitGUID(labels.unit) ~= chatBubble.guid
             or not ns.CategoryTrackingEnabled(chatBubble.category)
@@ -436,11 +425,12 @@ local function UpdateNameLabelAppearance(plate, labels, delta)
                 button.chatSize = size
             end
             if button:GetAlpha() ~= badgeAlpha then button:SetAlpha(badgeAlpha) end
-            local clickable = shown and KnownPlayersSettings.chatBadgesClickable
-                and button.expires ~= nil and button.expires > now or false
-            if button.clickable ~= clickable then
-                button:EnableMouse(clickable)
-                button.clickable = clickable
+            local inputMode = shown and button.expires and button.expires > now
+                and KnownPlayersSettings.chatBadgeMessageMode or "off"
+            if button.inputMode ~= inputMode then
+                button:SetMouseClickEnabled(inputMode == "click")
+                button:SetMouseMotionEnabled(inputMode == "hover")
+                button.inputMode = inputMode
             end
             button:SetShown(shown)
         end
@@ -450,7 +440,7 @@ end
 
 local function GetNameSubtitle(unit, isNPC)
     if isNPC then
-        if KnownPlayersSettings.showNPCTitle then return GetNPCTitle(unit) end
+        if KnownPlayersSettings.showNPCTitle then return ns.GetNPCTitle(unit) end
     elseif KnownPlayersSettings.showGuildInNamesOnly then
         return ns.SafeString(ReadAppearanceValue(GetGuildInfo, unit))
     end
@@ -611,8 +601,8 @@ local CHAT_BADGES = {
 
 local function PlayerNameplateStyle(unit, chatOnly)
     if not ns.GetNameplateCategory then return nil end
-    local trackChat = KnownPlayersSettings.trackGeneralChat or KnownPlayersSettings.trackTradeChat
-        or KnownPlayersSettings.trackYells
+    local trackChat = KnownPlayersSettings.showChatBadges and (KnownPlayersSettings.trackGeneralChat
+        or KnownPlayersSettings.trackTradeChat or KnownPlayersSettings.trackYells)
     if chatOnly and not trackChat then return end
     local key = ns.PlayerKeyFromUnit(unit)
     if not key then return nil end

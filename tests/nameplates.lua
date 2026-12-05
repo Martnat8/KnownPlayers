@@ -120,15 +120,16 @@ local ns = {
     IsKnownOrAssociated = function(key) return key == "Familiar-Player" end,
     GetNameplateCategory = function(key) return key == "Familiar-Player" and "guild" or nil end,
     GetNameplateCategoryColor = function() return {0.2, 0.7, 0.8} end,
-    GetNPCFromUnit = function(unit) return units[unit].npc and unit end,
-    GetNPCNameplateCategory = function(unit) return units[unit].category, units[unit].classified end,
-    GetNPCVisibilityOverride = function(unit) return units[unit].override or "auto" end,
     GetNPCNameplateCategoryColor = function() return {0.8, 0.4, 0.2} end,
     IsQuestieDBConnected = function() return true end,
 }
 assert(loadfile("KnownPlayers/Safety.lua"))("KnownPlayers", ns)
 assert(loadfile("KnownPlayers/Categories.lua"))("KnownPlayers", ns)
 assert(loadfile("KnownPlayers/Database.lua"))("KnownPlayers", ns)
+assert(loadfile("KnownPlayers/NPC.lua"))("KnownPlayers", ns)
+ns.GetNPCFromUnit = function(unit) return units[unit].npc and unit end
+ns.GetNPCNameplateCategory = function(unit) return units[unit].category, units[unit].classified end
+ns.GetNPCVisibilityOverride = function(unit) return units[unit].override or "auto" end
 assert(loadfile("KnownPlayers/NameplateCVars.lua"))("KnownPlayers", ns)
 assert(loadfile("KnownPlayers/Nameplates.lua"))("KnownPlayers", ns)
 assert(type(redrawName) == "function", "the native name-redraw hook must remain active")
@@ -918,6 +919,8 @@ do
         function widget:SetFrameStrata() end
         function widget:RegisterForClicks() end
         function widget:EnableMouse(enabled) self.mouseEnabled = enabled end
+        function widget:SetMouseClickEnabled(enabled) self.mouseEnabled = enabled end
+        function widget:SetMouseMotionEnabled(enabled) self.motionEnabled = enabled end
         function widget:SetNormalTexture(texture) self.texture = texture end
         function widget:SetScript(script, callback) self[script] = callback end
         function widget:Show() self.shown = true end
@@ -951,7 +954,7 @@ do
     end
     KnownPlayersSettings.knownOnlyNameplates = false
     KnownPlayersSettings.nameplatesClickable = false
-    KnownPlayersSettings.chatBadgesClickable = true
+    KnownPlayersSettings.chatBadgeMessageMode = "click"
     KnownPlayersSettings.trackGeneralChat, KnownPlayersSettings.trackTradeChat, KnownPlayersSettings.trackYells = true, true, true
     ns.RefreshKnownNameplates()
     local label = assert(plate.labels[1])
@@ -995,17 +998,43 @@ do
 
     KnownPlayersSettings.trackGeneralChat = true
     KnownPlayersSettings.nameplatesClickable = true
-    KnownPlayersSettings.chatBadgesClickable = false
+    KnownPlayersSettings.chatBadgeMessageMode = "off"
     ns.RefreshKnownNameplates()
     assert(general.shown and not general.mouseEnabled)
     general:OnClick()
     assert(not bubble.shown)
-    KnownPlayersSettings.chatBadgesClickable = true
+    KnownPlayersSettings.chatBadgeMessageMode = "hover"
+    KnownPlayersSettings.chatBubbleSeconds = 10
     KnownPlayersSettings.nameplatesClickable = false
     ns.RefreshKnownNameplates()
-    assert(general.mouseEnabled)
+    assert(not general.mouseEnabled and general.motionEnabled)
     general:OnClick()
+    assert(not bubble.shown)
+    general:OnEnter()
+    assert(bubble.shown and bubble.body.text == "General line")
+    now = 114
+    Tick()
     assert(bubble.shown)
+    now = 115
+    Tick()
+    assert(not bubble.shown)
+    now = 129
+    general:OnEnter()
+    assert(bubble.shown)
+    now = 130
+    Tick()
+    assert(not bubble.shown, "A bubble must close when the remembered message expires")
+    expires = 160
+    ns.RefreshKnownNameplates()
+    general:OnEnter()
+    assert(bubble.shown)
+    KnownPlayersSettings.showChatBadges = false
+    ns.RefreshKnownNameplates()
+    assert(label.shown and not general.shown and not trade.shown and not bubble.shown)
+    assert(KnownPlayersSettings.trackGeneralChat and KnownPlayersSettings.trackYells)
+    KnownPlayersSettings.showChatBadges = true
+    KnownPlayersSettings.chatBadgeMessageMode = "click"
+    KnownPlayersSettings.chatBubbleSeconds = 5
 
     local originalIsKnown = ns.IsKnownOrAssociated
     KnownPlayersSettings.trackYells = false

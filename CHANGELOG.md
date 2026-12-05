@@ -3,6 +3,16 @@
 ## [Unreleased]
 
 - Submit production release ZIPs to CurseForge after GitHub publishing, with an owner-only option for existing releases.
+- Document the production-only CurseForge release policy in `AGENTS.md`.
+- Organize Settings into Nameplates, Map & Minimap, and Saved Data, with a setup notice and collapsible map lists.
+- Align player and NPC appearance controls, keep distance sliders visible, and tuck summon and color controls into expandable sections.
+- Add a Chat Badges section with a visibility toggle, message interaction and bubble duration, and collapsible channel tracking.
+- Document that addon build handoffs include a versioned test ZIP.
+- Put the Remembered NPCs list and retention controls at the top of NPC Lists, with a separate section for nameplate categories and QuestieDB status.
+- Keep Category Colors visible in Appearance and open manually remembered NPCs in a searchable list with the same controls as player lists.
+- Save and display NPC titles and the zone and subzone where they were remembered, and include those details in backups.
+- Put Remembered NPCs below Nameplate Categories, remove the shared color heading, and refresh About KnownPlayers.
+- Place the expandable Minions & Totems controls inside Names & Health.
 
 ## [0.5.3] - 2026-12-05
 

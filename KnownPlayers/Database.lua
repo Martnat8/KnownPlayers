@@ -213,9 +213,14 @@ end
 function ns.FillKnownPlayersSettingsDefaults(settings)
     settings.nameplateFilterMethod = nil
     settings.playerNameplateFilterMethod = nil
-    if type(settings.chatBadgesClickable) ~= "boolean" then
-        settings.chatBadgesClickable = settings.nameplatesClickable ~= false
+    if type(settings.showChatBadges) ~= "boolean" then settings.showChatBadges = true end
+    if not ns.IsChatBadgeMessageMode(settings.chatBadgeMessageMode) then
+        local clickable = settings.chatBadgesClickable
+        if type(clickable) ~= "boolean" then clickable = settings.nameplatesClickable ~= false end
+        settings.chatBadgeMessageMode = clickable and "click" or "off"
     end
+    settings.chatBadgesClickable = nil
+    if not ns.IsChatBubbleDuration(settings.chatBubbleSeconds) then settings.chatBubbleSeconds = 5 end
     settings.chatMemorySeconds = nil -- Legacy trial setting, superseded by category retention.
     settings.showGuildLocationMinimap = nil
     settings.trackInspects = nil

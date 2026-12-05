@@ -154,7 +154,7 @@ local function HideIconTooltip(self)
     if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
 end
 
-local function AddHistoryTooltip(button)
+local function AddListTooltip(button)
     button.tooltipAnchor = "ANCHOR_LEFT"
     button:SetScript("OnEnter", ShowIconTooltip)
     button:SetScript("OnLeave", HideIconTooltip)
@@ -166,7 +166,7 @@ local function PlayerIdentityText(entry)
     return realm and (entry.name .. "\n" .. realm) or entry.name
 end
 
-local function UpdateHistoryTooltip(button, text)
+local function UpdateListTooltip(button, text)
     button.tooltip = text
     if GameTooltip and GameTooltip:IsOwned(button) then ShowIconTooltip(button) end
 end
@@ -455,10 +455,10 @@ local function CreateIconButton(parent)
     return button
 end
 
-local function ShowFavoriteState(button, favorite)
+local function ShowFavoriteState(button, favorite, kind)
     button.icon:SetAtlas(favorite and "auctionhouse-icon-favorite" or "auctionhouse-icon-favorite-off")
     button.tooltip = favorite and "Remove favorite\nInactivity limits and Clear List apply again"
-        or "Add favorite\nKeep this player through inactivity and list clearing"
+        or ("Add favorite\nKeep this " .. (kind or "player") .. " through inactivity and list clearing")
     if GameTooltip and GameTooltip:IsOwned(button) then ShowIconTooltip(button) end
 end
 
@@ -537,22 +537,22 @@ local function CreateSearchBox(frame, height, ...)
     return search
 end
 
-local function CreateCategoryWindow(category, index)
-    -- A separate top-level window for each category, independent from Settings.
-    local frameName = "KnownPlayers" .. category.label:gsub("%s+", "") .. "ListWindow"
+local CATEGORY_LIST_ROW_HEIGHT = 29
+
+local function CreateCategoryListFrame(frameName, searchCaption, index)
     local frame = CreateFrame("Frame", frameName, UIParent, "BasicFrameTemplateWithInset")
     frame:SetSize(632, 440)
-    frame:SetPoint("CENTER", UIParent, "CENTER", (index - 4) * 28, (index - 4) * 16)
+    local offset = index and index - 4 or 0
+    frame:SetPoint("CENTER", UIParent, "CENTER", offset * 28, offset * 16)
     frame:SetFrameStrata("DIALOG")
     ns.EnableWindowDragging(frame)
     frame:Hide()
 
     ns.EnableWindowEscape(frame)
 
-    local title = frame.TitleText
-    if not title then
-        title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-        title:SetPoint("TOP", frame, "TOP", 0, -8)
+    if not frame.TitleText then
+        frame.TitleText = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+        frame.TitleText:SetPoint("TOP", frame, "TOP", 0, -8)
     end
 
     local count = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
@@ -563,22 +563,7 @@ local function CreateCategoryWindow(category, index)
 
     local searchHint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     searchHint:SetPoint("TOPLEFT", search, "BOTTOMLEFT", 0, -4)
-    searchHint:SetText("Search names or realms")
-
-    local Refresh
-    local Sort = AddSortHeaders(frame, -137, 411, function() Refresh() end, nil, 109)
-    local ReadClassFilter = AddClassFilter(frame, 343, -83, function() Refresh() end)
-    local appearanceHeader = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    appearanceHeader:SetPoint("CENTER", frame, "TOPLEFT", 341, -147)
-    appearanceHeader:SetText("Class / race")
-
-    local clear = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    clear:SetSize(115, 24)
-    clear:SetPoint("RIGHT", frame.undoButton, "LEFT", -10, 0)
-    clear:SetText("Clear List")
-    clear:SetScript("OnClick", function()
-        StaticPopup_Show(popupKey, ns.GetPlayerCategoryLabel(category.key), nil, category.key)
-    end)
+    searchHint:SetText(searchCaption)
 
     local scroller = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
     scroller:SetPoint("TOPLEFT", frame, "TOPLEFT", 21, -161)
@@ -587,15 +572,44 @@ local function CreateCategoryWindow(category, index)
     local content = CreateFrame("Frame", nil, scroller)
     content:SetSize(542, 1)
     scroller:SetScrollChild(content)
+    return frame, count, search, scroller, content
+end
+
+local function CreateCategoryListRow(content, index)
+    local row = CreateFrame("Frame", nil, content)
+    row:SetHeight(CATEGORY_LIST_ROW_HEIGHT)
+    row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(index - 1) * CATEGORY_LIST_ROW_HEIGHT)
+    row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+    return row
+end
+
+local function AddClearListButton(frame, onClick)
+    local clear = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    clear:SetSize(115, 24)
+    clear:SetPoint("RIGHT", frame.undoButton, "LEFT", -10, 0)
+    clear:SetText("Clear List")
+    clear:SetScript("OnClick", onClick)
+    return clear
+end
+
+local function CreateCategoryWindow(category, index)
+    local frameName = "KnownPlayers" .. category.label:gsub("%s+", "") .. "ListWindow"
+    local frame, count, search, scroller, content = CreateCategoryListFrame(frameName, "Search names or realms", index)
+    local Refresh
+    local Sort = AddSortHeaders(frame, -137, 411, function() Refresh() end, nil, 109)
+    local ReadClassFilter = AddClassFilter(frame, 343, -83, function() Refresh() end)
+    local appearanceHeader = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    appearanceHeader:SetPoint("CENTER", frame, "TOPLEFT", 341, -147)
+    appearanceHeader:SetText("Class / race")
+
+    local clear = AddClearListButton(frame, function()
+        StaticPopup_Show(popupKey, ns.GetPlayerCategoryLabel(category.key), nil, category.key)
+    end)
 
     local rows = {}
-    local ROW_HEIGHT = 29
     local function GetRow(index)
         if rows[index] then return rows[index] end
-        local item = CreateFrame("Frame", nil, content)
-        item:SetHeight(ROW_HEIGHT)
-        item:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
-        item:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+        local item = CreateCategoryListRow(content, index)
 
         local name = item:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         name:SetPoint("LEFT", item, "LEFT", 88, 0)
@@ -613,7 +627,7 @@ local function CreateCategoryWindow(category, index)
         history:SetSize(68, 22)
         history:SetPoint("RIGHT", item, "RIGHT", -4, 0)
         history:SetText("History")
-        AddHistoryTooltip(history)
+        AddListTooltip(history)
 
         item.nameText = name
         item.knownSinceText = knownSince
@@ -630,7 +644,7 @@ local function CreateCategoryWindow(category, index)
 
     Refresh = function(keepScroll)
         local label = ns.GetPlayerCategoryLabel(category.key)
-        title:SetText("KnownPlayers - " .. label)
+        frame.TitleText:SetText("KnownPlayers - " .. label)
         local all = ns.GetCategoryPlayers(category.key)
         local classFilter = ReadClassFilter(all)
         local term, nameTerm = PlayerSearchTerms(search)
@@ -645,7 +659,7 @@ local function CreateCategoryWindow(category, index)
         Sort(filtered)
         count:SetText(#all .. " players (" .. #filtered .. " shown)")
         clear:SetEnabled(#all > 0)
-        content:SetHeight(math.max(1, #filtered) * ROW_HEIGHT)
+        content:SetHeight(math.max(1, #filtered) * CATEGORY_LIST_ROW_HEIGHT)
         empty:SetShown(#filtered == 0)
         if #filtered == 0 then
             empty:SetText(#all > 0 and "No matching entries." or "No saved entries in this list.")
@@ -661,7 +675,7 @@ local function CreateCategoryWindow(category, index)
             UpdateFavoriteButton(item.favoriteButton, entry)
             UpdateAvoidButton(item.avoidButton, entry)
             item.removeButton.tooltip = "Remove from the " .. label .. " list"
-            UpdateHistoryTooltip(item.historyButton, PlayerIdentityText(entry))
+            UpdateListTooltip(item.historyButton, PlayerIdentityText(entry))
             item.historyButton:SetScript("OnClick", function() ns.OpenPlayerHistory(entry.key, nil, frame.settingsPage) end)
             item.removeButton:SetScript("OnClick", function()
                 if ns.GetPlayer(entry.key) ~= entry.appearance
@@ -1008,7 +1022,7 @@ local function CreatePlayersWindow()
         item.details:SetSize(68, 23)
         item.details:SetPoint("RIGHT", -3, 0)
         item.details:SetText("History")
-        AddHistoryTooltip(item.details)
+        AddListTooltip(item.details)
         AddPlayerRowActions(item, "Forget this player from every list", 6)
         AddPresenceDot(item, 88)
         AddPlayerContactMenu(item)
@@ -1090,7 +1104,7 @@ local function CreatePlayersWindow()
             item.recent:SetText(InteractionAge(entry.lastSeen))
             UpdateFavoriteButton(item.favoriteButton, entry)
             UpdateAvoidButton(item.avoidButton, entry)
-            UpdateHistoryTooltip(item.details, PlayerIdentityText(entry))
+            UpdateListTooltip(item.details, PlayerIdentityText(entry))
             item.details:SetScript("OnClick", function() ns.OpenPlayerHistory(entry.key, nil, frame.settingsPage) end)
             item.removeButton:SetScript("OnClick", function()
                 if ns.GetPlayer(entry.key) ~= entry.appearance then return end
@@ -1205,7 +1219,7 @@ local function CreateAssociatedWindow()
                 row.historyButton:SetSize(105, 22)
                 row.historyButton:SetPoint("RIGHT", -4, 0)
                 row.historyButton:SetText("Linked History")
-                AddHistoryTooltip(row.historyButton)
+                AddListTooltip(row.historyButton)
                 AddPresenceDot(row, 11)
                 AddPlayerContactMenu(row)
                 rows[i] = row
@@ -1218,7 +1232,7 @@ local function CreateAssociatedWindow()
             local linkedName = entry.linkedTo or "Known player"
             row.source:SetText(linkedName)
             row.known:SetText(FormatKnownDuration(entry.firstSeen))
-            UpdateHistoryTooltip(row.historyButton, PlayerIdentityText(entry) .. "\nOpens history for " .. linkedName)
+            UpdateListTooltip(row.historyButton, PlayerIdentityText(entry) .. "\nOpens history for " .. linkedName)
             row.historyButton:SetScript("OnClick", function()
                 ns.OpenPlayerHistory(entry.linkedPlayerKey, nil, frame.settingsPage)
             end)
@@ -1238,215 +1252,135 @@ local function CreateAssociatedWindow()
     return frame
 end
 
--- NPC management is deliberately a saved-exceptions list, not a QuestieDB
--- browser. NPC identities are read only for remembered or overridden entries.
-local function CreateNPCManagementWindow()
-    local frame = CreateFrame("Frame", "KnownPlayersNPCManagerWindow", UIParent, "BasicFrameTemplateWithInset")
-    frame:SetSize(860, 595)
-    frame:SetPoint("CENTER")
-    frame:SetFrameStrata("DIALOG")
-    ns.EnableWindowDragging(frame)
-    frame:Hide()
-    ns.EnableWindowEscape(frame)
-    if frame.TitleText then frame.TitleText:SetText("KnownPlayers - NPC Manager") end
-    local count = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    count:SetPoint("TOPLEFT", 22, -43)
-    AddUndoButton(frame)
-    local hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    hint:SetPoint("TOPLEFT", 22, -63)
-    hint:SetText("Saved NPCs only. Click a Visibility button to cycle Automatic / Show / Hide.")
+local rememberedClearPopup = "KNOWNPLAYERS_CLEAR_REMEMBERED_NPCS"
 
-    local search = CreateSearchBox(frame, 23, 25, -91)
-    local searchHint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    searchHint:SetPoint("LEFT", search, "RIGHT", 10, 0)
-    searchHint:SetText("Search name or NPC ID")
+local function HasRemovableNPCs(entries)
+    for _, entry in ipairs(entries) do
+        if not entry.favorite then return true end
+    end
+    return false
+end
 
-    local categories = ns.GetNPCServiceCategories()
-    local filterEnabled, checkboxes = {}, {}
-    for _, category in ipairs(categories) do filterEnabled[category.key] = true end
-    filterEnabled.override = true
+StaticPopupDialogs[rememberedClearPopup] = {
+    text = "Clear the Remembered NPCs list? Favorited NPCs will stay on this list.\n\nA restore point will be saved in Backup & Restore.",
+    button1 = YES,
+    button2 = CANCEL,
+    OnAccept = function()
+        if not HasRemovableNPCs(ns.GetRememberedNPCs())
+            or not ns.BackupBeforeChange("Before clearing Remembered NPCs", {npcs = true}) then return end
+        ns.ClearRememberedNPCs()
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+local function NPCDisplayText(value)
+    return (value:gsub("[%c]", " "):gsub("|", "||"))
+end
+
+local function CreateRememberedNPCsWindow()
+    local frame, count, search, scroller, content =
+        CreateCategoryListFrame("KnownPlayersRememberedNPCsListWindow", "Search names, titles, locations, or NPC IDs")
+    frame.TitleText:SetText("KnownPlayers - Remembered NPCs")
+
     local Refresh
-    local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    title:SetPoint("TOPLEFT", 23, -127)
-    title:SetText("Show saved entries with any selected category")
-    for index, category in ipairs(categories) do
-        local col, row = (index - 1) % 4, math.floor((index - 1) / 4)
-        local check = CreateFrame("CheckButton", nil, frame, "InterfaceOptionsCheckButtonTemplate")
-        check:SetPoint("TOPLEFT", frame, "TOPLEFT", 20 + 172 * col, -147 - row * 28)
-        check.Text:SetText(category.label)
-        check:SetChecked(true)
-        check:SetScript("OnClick", function(self)
-            filterEnabled[category.key] = self:GetChecked() and true or false
-            if Refresh then Refresh() end
-        end)
-        checkboxes[category.key] = check
-    end
-    local overrideCheck = CreateFrame("CheckButton", nil, frame, "InterfaceOptionsCheckButtonTemplate")
-    overrideCheck:SetPoint("TOPLEFT", frame, "TOPLEFT", 20 + 172, -147 - 2 * 28)
-    overrideCheck.Text:SetText("Overrides")
-    overrideCheck:SetChecked(true)
-    overrideCheck:SetScript("OnClick", function(self)
-        filterEnabled.override = self:GetChecked() and true or false
-        if Refresh then Refresh() end
-    end)
-    checkboxes.override = overrideCheck
-    local favorites = CreateFrame("CheckButton", nil, frame, "InterfaceOptionsCheckButtonTemplate")
-    favorites:SetPoint("TOPLEFT", frame, "TOPLEFT", 364, -203)
-    favorites.Text:SetText("Favorites only")
-    favorites:SetScript("OnClick", function() Refresh() end)
+    local Sort = AddSortHeaders(frame, -137, 497, function() Refresh() end, nil, 88)
+    local locationHeader = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    locationHeader:SetPoint("TOPLEFT", frame, "TOPLEFT", 258, -141)
+    locationHeader:SetText("Location")
+    local idHeader = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    idHeader:SetPoint("TOPLEFT", frame, "TOPLEFT", 435, -141)
+    idHeader:SetText("NPC ID")
 
-    local allFilters = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    allFilters:SetSize(85, 22)
-    allFilters:SetPoint("LEFT", title, "RIGHT", 12, 0)
-    allFilters:SetText("Select All")
-    allFilters:SetScript("OnClick", function()
-        for key, checkbox in pairs(checkboxes) do
-            filterEnabled[key] = true
-            checkbox:SetChecked(true)
-        end
-        Refresh()
-    end)
-    local clear = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    clear:SetSize(155, 22)
-    clear:SetPoint("RIGHT", frame.undoButton, "LEFT", -10, 0)
-    clear:SetText("Clear Saved NPCs")
-    local clearPopup = "KNOWNPLAYERS_CLEAR_NPC_MANAGEMENT"
-    if not StaticPopupDialogs[clearPopup] then
-        StaticPopupDialogs[clearPopup] = {
-            text = "Clear all manually remembered NPCs and NPC visibility overrides?\n\nA restore point will be saved in Backup & Restore.",
-            button1 = YES, button2 = CANCEL,
-            OnAccept = function()
-                if not ns.BackupBeforeChange("Before clearing saved NPCs", {npcs = true}) then return end
-                ns.ClearNPCManagement()
-                if RefreshAllWindows then RefreshAllWindows() end
-            end,
-            timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-        }
-    end
-    clear:SetScript("OnClick", function() StaticPopup_Show(clearPopup) end)
-
-    local Sort = AddSortHeaders(frame, -248, 407, function() Refresh() end)
-    for _, column in ipairs({
-        {211, "Categories / source"}, {477, "Visibility"},
-        {600, "Saved"}, {715, "Favorite"},
-    }) do
-        local heading = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        heading:SetPoint("TOPLEFT", frame, "TOPLEFT", column[1], -252)
-        heading:SetText(column[2])
-    end
-    local scroller = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-    scroller:SetPoint("TOPLEFT", frame, "TOPLEFT", 22, -270)
-    scroller:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -40, 19)
-    local content = CreateFrame("Frame", nil, scroller)
-    content:SetSize(783, 1)
-    scroller:SetScrollChild(content)
-    local rows = {}
-    local HEIGHT = 36
-    local function Row(index)
-        if rows[index] then return rows[index] end
-        local item = CreateFrame("Frame", nil, content)
-        item:SetHeight(HEIGHT)
-        item:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(index - 1) * HEIGHT)
-        item:SetPoint("RIGHT", content, "RIGHT", 0, 0)
-        local name = item:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        name:SetPoint("LEFT", item, "LEFT", 4, 0)
-        name:SetWidth(181)
-        name:SetJustifyH("LEFT")
-        local categoriesLabel = item:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        categoriesLabel:SetPoint("LEFT", item, "LEFT", 189, 0)
-        categoriesLabel:SetWidth(186)
-        categoriesLabel:SetJustifyH("LEFT")
-        local known = item:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        known:SetPoint("LEFT", item, "LEFT", 385, 0)
-        known:SetWidth(63)
-        known:SetJustifyH("LEFT")
-        local mode = CreateFrame("Button", nil, item, "UIPanelButtonTemplate")
-        mode:SetSize(115, 24)
-        mode:SetPoint("LEFT", item, "LEFT", 455, 0)
-        local manual = CreateFrame("Button", nil, item, "UIPanelButtonTemplate")
-        manual:SetSize(105, 24)
-        manual:SetPoint("LEFT", item, "LEFT", 578, 0)
-        local pin = CreateFrame("Button", nil, item, "UIPanelButtonTemplate")
-        pin:SetSize(67, 24)
-        pin:SetPoint("LEFT", item, "LEFT", 693, 0)
-        item.nameText, item.categoryText, item.knownText = name, categoriesLabel, known
-        item.modeButton, item.manualButton, item.pinButton = mode, manual, pin
-        rows[index] = item
-        return item
-    end
+    local clear = AddClearListButton(frame, function() StaticPopup_Show(rememberedClearPopup) end)
     local empty = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    empty:SetPoint("TOPLEFT", content, "TOPLEFT", 7, -10)
-    Refresh = function()
-        local all, filtered = ns.GetNPCList(), {}
-        local term = search:GetText():lower():match("^%s*(.-)%s*$")
+    empty:SetPoint("TOPLEFT", content, "TOPLEFT", 6, -8)
+
+    local rows = {}
+    local function GetRow(index)
+        if rows[index] then return rows[index] end
+        local row = CreateCategoryListRow(content, index)
+        row:EnableMouse(true)
+        AddListTooltip(row)
+        row.favoriteButton = CreateIconButton(row)
+        row.favoriteButton:SetPoint("LEFT", row, "LEFT", 2, 0)
+        row.removeButton = CreateIconButton(row)
+        row.removeButton:SetPoint("LEFT", row.favoriteButton, "RIGHT", 1, 0)
+        row.removeButton.icon:SetTexture("Interface\\AddOns\\" .. addonName .. "\\Textures\\Trash")
+        row.removeButton.tooltip = "Remove from the Remembered NPCs list"
+
+        row.nameText = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        row.nameText:SetWidth(158)
+        row.nameText:SetJustifyH("LEFT")
+        row.nameText:SetMaxLines(1)
+        row.titleText = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        row.titleText:SetTextColor(0.72, 0.72, 0.72)
+        row.titleText:SetPoint("LEFT", row, "LEFT", 67, -7)
+        row.titleText:SetWidth(158)
+        row.titleText:SetJustifyH("LEFT")
+        row.titleText:SetMaxLines(1)
+        row.locationText = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        row.locationText:SetPoint("LEFT", row, "LEFT", 237, 0)
+        row.locationText:SetWidth(164)
+        row.locationText:SetJustifyH("LEFT")
+        row.locationText:SetMaxLines(2)
+        row.idText = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        row.idText:SetPoint("LEFT", row, "LEFT", 414, 0)
+        row.knownSinceText = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        row.knownSinceText:SetPoint("LEFT", row, "LEFT", 476, 0)
+        rows[index] = row
+        return row
+    end
+
+    Refresh = function(keepScroll)
+        local all, filtered = ns.GetRememberedNPCs(), {}
+        local term, nameTerm = PlayerSearchTerms(search)
         for _, entry in ipairs(all) do
-            local matchesSearch = term == "" or entry.name:lower():find(term, 1, true)
-                or entry.key:find(term, 1, true)
-            local matchesCategory = (entry.manual and filterEnabled.manual)
-                or (entry.override ~= "auto" and filterEnabled.override)
-            for _, category in ipairs(categories) do
-                if entry.services and entry.services[category.key] and filterEnabled[category.key] then
-                    matchesCategory = true
-                end
-            end
-            if matchesSearch and matchesCategory and (not favorites:GetChecked() or entry.favorite) then
+            local details = table.concat({entry.title or "", entry.zone or "", entry.subzone or ""}, " ")
+            if MatchesPlayerSearch(entry, term, nameTerm) or entry.key:find(term, 1, true)
+                or NormalizeSearchName(details):find(nameTerm, 1, true) then
                 filtered[#filtered + 1] = entry
             end
         end
-        Sort(filtered, true)
-        count:SetText(#all .. " saved NPCs (" .. #filtered .. " shown)")
-        clear:SetEnabled(#all > 0)
-        content:SetHeight(math.max(1, #filtered) * HEIGHT)
+
+        Sort(filtered)
+        count:SetText(#all .. " remembered NPCs (" .. #filtered .. " shown)")
+        clear:SetEnabled(HasRemovableNPCs(all))
+        content:SetHeight(math.max(1, #filtered) * CATEGORY_LIST_ROW_HEIGHT)
         empty:SetShown(#filtered == 0)
         if #filtered == 0 then
-            if #all == 0 then
-                empty:SetText("No saved NPCs yet")
-            elseif term ~= "" then
-                empty:SetText("No matching saved NPCs. Clear search or broaden filters.")
-            else
-                empty:SetText("No saved NPCs match these filters. Select more categories or turn off Favorites only.")
-            end
+            empty:SetText(#all > 0 and "No matching entries." or "No remembered NPCs yet.")
         end
-        local roleLabels = {}
-        for _, category in ipairs(categories) do roleLabels[category.key] = category.label end
+
         for i, entry in ipairs(filtered) do
-            local row = Row(i)
-            row.nameText:SetText((entry.favorite and "|cffffd100*|r " or "") .. entry.name .. " (" .. entry.key .. ")")
-            row.knownText:SetText(FormatKnownDuration(entry.firstSeen))
-            local roleNames = {}
-            if entry.manual then roleNames[#roleNames + 1] = "Remembered" end
-            if entry.services then
-                for _, category in ipairs(categories) do
-                    if category.key ~= "manual" and entry.services[category.key] then
-                        roleNames[#roleNames + 1] = roleLabels[category.key]
-                    end
-                end
-            end
-            if #roleNames == 0 then roleNames[1] = "Override" end
-            row.categoryText:SetText(table.concat(roleNames, ", "))
-            local display = {auto = "Automatic", show = "Always Show", hide = "Always Hide"}
-            row.modeButton:SetText(display[entry.override] or "Automatic")
-            row.modeButton:SetScript("OnClick", function()
-                local nextMode = ({auto="show",show="hide",hide="auto"})[entry.override]
-                ns.SetNPCVisibilityOverride(entry.key, entry.name, nextMode)
-                Refresh()
-            end)
-            row.manualButton:SetText(entry.manual and "Forget" or "Remember")
-            row.manualButton:SetScript("OnClick", function()
-                if entry.manual then ns.ForgetNPC(entry.key)
-                else ns.RememberNPC(entry.key, entry.name) end
-                Refresh()
-            end)
-            row.pinButton:SetText(entry.favorite and "Unpin" or "Pin")
-            row.pinButton:SetScript("OnClick", function()
-                ns.ToggleNPCFavorite(entry.key, entry.name)
-            end)
+            local row = GetRow(i)
+            local name = NPCDisplayText(entry.name)
+            local title = entry.title and NPCDisplayText(entry.title)
+            row.nameText:SetPoint("LEFT", row, "LEFT", 67, title and 6 or 0)
+            row.nameText:SetText(name)
+            row.titleText:SetText(title or "")
+            local zone = entry.zone and NPCDisplayText(entry.zone)
+            local subzone = entry.subzone and NPCDisplayText(entry.subzone)
+            local location = zone or subzone
+            if zone and subzone and zone ~= subzone then location = zone .. "\n" .. subzone end
+            row.locationText:SetText(location or "—")
+            local tooltip = title and name .. "\n" .. title or name
+            if location then tooltip = tooltip .. "\n" .. location end
+            UpdateListTooltip(row, tooltip)
+            row.idText:SetText(entry.key)
+            row.knownSinceText:SetText(FormatKnownDuration(entry.firstSeen))
+            ShowFavoriteState(row.favoriteButton, entry.favorite, "NPC")
+            row.favoriteButton:SetScript("OnClick", function() ns.ToggleNPCFavorite(entry.key, entry.name) end)
+            row.removeButton:SetScript("OnClick", function() ns.ForgetNPC(entry.key) end)
             row:Show()
         end
         for i = #filtered + 1, #rows do rows[i]:Hide() end
-        if scroller.SetVerticalScroll then scroller:SetVerticalScroll(0) end
+        if keepScroll ~= true and scroller.SetVerticalScroll then scroller:SetVerticalScroll(0) end
         if scroller.UpdateScrollChildRect then scroller:UpdateScrollChildRect() end
     end
+
     search:SetScript("OnTextChanged", Refresh)
     frame:SetScript("OnShow", Refresh)
     frame.Refresh = Refresh
@@ -1528,7 +1462,7 @@ function ns.OpenPlayerList(categoryKey, settingsPage)
         return
     end
     if categoryKey == "npc" then
-        if not windows.npc then windows.npc = CreateNPCManagementWindow() end
+        if not windows.npc then windows.npc = CreateRememberedNPCsWindow() end
         ShowListWindow(windows.npc, settingsPage)
         return
     end

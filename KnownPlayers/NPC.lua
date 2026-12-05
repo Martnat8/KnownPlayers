@@ -19,6 +19,21 @@ function ns.GetNPCFromUnit(unit)
     return NPCFromUnit(unit)
 end
 
+-- The line below an NPC's name may be a title or the unit's level.
+function ns.GetNPCTitle(unit)
+    local tooltip = ns.ReadAccessibleFirstResult(C_TooltipInfo and C_TooltipInfo.GetUnit, unit)
+    local lines = type(tooltip) == "table" and tooltip.lines
+    if not ns.IsAccessibleValue(lines) or type(lines) ~= "table" then return nil end
+    local colorblind = ns.ReadAccessibleFirstResult(GetCVar, "colorblindMode")
+    local line = lines[(tonumber(colorblind) or 0) > 0 and 3 or 2]
+    if not ns.IsAccessibleValue(line) or type(line) ~= "table" then return nil end
+    local title = ns.SafeString(line.leftText)
+    if not title then return nil end
+    local levelPrefix = (UNIT_LEVEL_TEMPLATE or "Level %d"):lower():gsub("%%[ds]", ".+")
+    if title:lower():match("^" .. levelPrefix) then return nil end
+    return title
+end
+
 -- QuestieDB supplies automatic NPC classifications; manually remembered NPCs
 -- remain an independent, user-maintained list.
 local NPC_CATEGORIES = {
@@ -101,7 +116,29 @@ function ns.SetNPCVisibilityOverride(id, name, mode)
     return true
 end
 
-function ns.RememberNPC(id, name, favorite)
+local function NPCDetailText(value)
+    local text = ns.SafeString(value)
+    if text and #text <= 256 and not text:find("\0", 1, true) then return text end
+end
+
+local function RememberNPCDetails(entry, unit)
+    local updated = false
+    if not entry.title then
+        entry.title = NPCDetailText(ns.GetNPCTitle(unit))
+        updated = entry.title ~= nil
+    end
+    if not entry.location and ns.GetLocalZone then
+        local zone, subzone = ns.GetLocalZone()
+        zone, subzone = NPCDetailText(zone), NPCDetailText(subzone)
+        if zone or subzone then
+            entry.location = {zone = zone, subzone = subzone}
+            updated = true
+        end
+    end
+    return updated
+end
+
+function ns.RememberNPC(id, name, favorite, unit)
     if type(id) ~= "string" or not id:match("^%d+$")
         or type(name) ~= "string" or name == "" then return false end
     local store = KnownPlayersDB.npcs
@@ -112,15 +149,16 @@ function ns.RememberNPC(id, name, favorite)
     end
     entry.name = name
     entry.lastSeen = time()
+    if unit and NPCFromUnit(unit) == id then RememberNPCDetails(entry, unit) end
     if favorite then entry.favorite = true end
     if ns.RefreshKnownNameplates then ns.RefreshKnownNameplates() end
     if ns.RefreshPlayerListWindows then ns.RefreshPlayerListWindows() end
     return true
 end
 
-function ns.ToggleNPCFavorite(id, name)
+function ns.ToggleNPCFavorite(id, name, unit)
     local entry = KnownPlayersDB.npcs[id]
-    if type(entry) ~= "table" then return ns.RememberNPC(id, name, true) end
+    if type(entry) ~= "table" then return ns.RememberNPC(id, name, true, unit) end
     entry.favorite = not entry.favorite or nil
     if ns.RefreshPlayerListWindows then ns.RefreshPlayerListWindows() end
     return true
@@ -137,7 +175,12 @@ npcTargetFrame:SetScript("OnEvent", function()
     recentTargetGUID = guid
     local id = NPCFromUnit("target")
     local record = id and KnownPlayersDB and KnownPlayersDB.npcs and KnownPlayersDB.npcs[id]
-    if type(record) == "table" then record.lastSeen = time() end
+    if type(record) == "table" then
+        record.lastSeen = time()
+        if RememberNPCDetails(record, "target") and ns.RefreshPlayerListWindows then
+            ns.RefreshPlayerListWindows(true)
+        end
+    end
 end)
 
 function ns.ForgetNPC(id)
@@ -148,6 +191,8 @@ function ns.ForgetNPC(id)
         local current = KnownPlayersDB.npcs[id]
         if type(current) == "table" then
             current.favorite = (current.favorite or entry.favorite) and true or nil
+            current.title = current.title or entry.title
+            current.location = current.location or entry.location
             if type(entry.firstSeen) == "number" then
                 current.firstSeen = math.min(tonumber(current.firstSeen) or entry.firstSeen, entry.firstSeen)
             end
@@ -161,20 +206,13 @@ function ns.ForgetNPC(id)
     return true
 end
 
-function ns.ClearNPCManagement()
-    local seen, count = {}, 0
-    for id in pairs(KnownPlayersDB.npcs or {}) do
-        seen[id], count = true, count + 1
-    end
-    for id in pairs(KnownPlayersDB.npcOverrides or {}) do
-        if not seen[id] then count = count + 1 end
-    end
+function ns.ClearRememberedNPCs()
     ns.ClearRemovalUndo()
-    KnownPlayersDB.npcs = {}
-    KnownPlayersDB.npcOverrides = {}
+    for id, entry in pairs(KnownPlayersDB.npcs) do
+        if type(entry) == "table" and entry.favorite ~= true then KnownPlayersDB.npcs[id] = nil end
+    end
     if ns.RefreshKnownNameplates then ns.RefreshKnownNameplates() end
     if ns.RefreshPlayerListWindows then ns.RefreshPlayerListWindows() end
-    return count
 end
 
 function ns.CountNPCs()
@@ -183,36 +221,20 @@ function ns.CountNPCs()
     return count
 end
 
--- The browser contains saved records only: manual saves and explicit
--- overrides. QuestieDB NPCs are classified on demand, never bulk-copied.
-function ns.GetNPCList()
+function ns.GetRememberedNPCs()
     local entries = {}
     for id, entry in pairs(KnownPlayersDB.npcs or {}) do
         if type(entry) == "table" then
-            entries[id] = {
+            local location = type(entry.location) == "table" and entry.location or {}
+            entries[#entries + 1] = {
                 key = id, name = entry.name or ("NPC " .. id),
-                firstSeen = entry.firstSeen, manual = true, favorite = entry.favorite == true,
+                firstSeen = entry.firstSeen, favorite = entry.favorite == true,
+                title = ns.SafeString(entry.title),
+                zone = ns.SafeString(location.zone), subzone = ns.SafeString(location.subzone),
             }
         end
     end
-    for id, entry in pairs(KnownPlayersDB.npcOverrides or {}) do
-        if type(entry) == "table" and (entry.mode == "show" or entry.mode == "hide") then
-            local result = entries[id]
-            if not result then
-                result = {key = id, name = entry.name or ("NPC " .. id),
-                    firstSeen = entry.firstSeen, manual = false, favorite = false}
-                entries[id] = result
-            end
-        end
-    end
-    local list = {}
-    for id, entry in pairs(entries) do
-        entry.override = ns.GetNPCVisibilityOverride(id)
-        entry.services = ns.GetNPCServiceInfo and ns.GetNPCServiceInfo(id) or nil
-        entry.realm = "" -- Compatibility with generic list/search helpers.
-        list[#list + 1] = entry
-    end
-    return list
+    return entries
 end
 
 -- Target-frame right-click customization via Blizzard's tagged menu API.
@@ -232,11 +254,11 @@ local function AddNPCMenu(_, rootDescription, contextData)
         end)
     else
         rootDescription:CreateButton("Remember NPC", function()
-            ns.RememberNPC(id, name)
+            ns.RememberNPC(id, name, nil, unit)
         end)
     end
     rootDescription:CreateButton(saved and saved.favorite and "Remove from Favorites" or "Add to Favorites", function()
-        ns.ToggleNPCFavorite(id, name)
+        ns.ToggleNPCFavorite(id, name, unit)
     end)
     local mode = ns.GetNPCVisibilityOverride(id)
     rootDescription:CreateTitle("NPC visibility override")

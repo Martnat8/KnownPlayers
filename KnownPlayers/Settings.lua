@@ -12,7 +12,11 @@ local SCROLL_LEFT, SCROLL_RIGHT = 3, 28
 local SCROLL_TOP, SCROLL_BOTTOM = 4, 6
 local PAGE_PADDING, WINDOW_PADDING = 6, 10
 local MIN_SETTINGS_HEIGHT = 340
+local DISCLOSURE_HEIGHT = 28
+local APPEARANCE_PADDING = 12
 local CONTENT_WIDTH = TABLE_LEFT + TRACKING_CONTROLS.manageX + TRACKING_CONTROLS.manage + CONTENT_RIGHT_PADDING
+local SETTINGS_SECTION_WIDTH = CONTENT_WIDTH - TABLE_LEFT - CONTENT_RIGHT_PADDING
+local SETTINGS_VALUE_X = 114
 local INSET_WIDTH = CONTENT_WIDTH + SCROLL_LEFT + SCROLL_RIGHT + 2 * PAGE_PADDING
 local function RegisterSettingsRefresher(callback)
     settingsRefreshers[#settingsRefreshers + 1] = callback
@@ -79,7 +83,7 @@ function ns.ApplyKnownPlayersSettings(settings, initialScans, refresh)
 end
 
 StaticPopupDialogs["KNOWNPLAYERS_RESET_SETTINGS"] = {
-    text = "Reset all KnownPlayers settings to their defaults?\n\nA restore point will be saved in Backup & Restore.",
+    text = "Reset all KnownPlayers settings to their defaults?\n\nYour saved player and NPC lists will be kept. A restore point will be saved in Backup & Restore.",
     button1 = "Reset Settings",
     button2 = CANCEL,
     OnAccept = function()
@@ -111,7 +115,7 @@ local function Button(parent, value, width, click)
 end
 
 local function AddControlTooltip(control, text)
-    control:SetScript("OnEnter", function(self)
+    control:HookScript("OnEnter", function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(type(text) == "function" and text() or text)
@@ -120,8 +124,8 @@ local function AddControlTooltip(control, text)
     local function HideTooltip(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end
-    control:SetScript("OnLeave", HideTooltip)
-    control:SetScript("OnHide", HideTooltip)
+    control:HookScript("OnLeave", HideTooltip)
+    control:HookScript("OnHide", HideTooltip)
 end
 
 local function ColorButton(parent, getCategory, click)
@@ -159,20 +163,24 @@ local function ShowAbout(parent)
     body:SetWidth(472)
     scroll:SetScrollChild(body)
     Label(body, "Version " .. ns.AddonVersion, 6, -8)
-    local y = -32
+    Label(body, "https://github.com/Martnat8/KnownPlayers", 6, -24)
+    local intro = Label(body,
+        "KnownPlayers helps you recognize familiar faces in WoW Forever. It builds a local record of your encounters and uses it to filter and color nameplates.",
+        6, -48, "GameFontHighlight")
+    intro:SetWidth(460)
+    intro:SetJustifyH("LEFT")
+    local y = -62 - intro:GetStringHeight()
     for _, section in ipairs({
-        {"Recognize players you meet",
-            "Turn on player nameplate filtering on the Settings tab. Use Player Lists to choose which interactions to track and how long to remember them. Right-click a player portrait or target a player and type /kp remember to save them yourself."},
-        {"Browse and organize player history",
-            "Use List beside a category or type /kp players to search All Players, including notes and tags. Click History for the latest activity in each category. The star protects a player from inactivity expiry. Use the skull to flag a player in a separate list with its own name color, red by default."},
-        {"Choose how nameplates look",
-            "Use Appearance to set name formats, colors, and health bars. In combat refers to your own combat. Health bars fade as you leave combat where the addon can update the plate. WoW controls which units have nameplates and how far away they can appear."},
-        {"Filter and manage NPCs",
-            "Install QuestieDB for automatic NPC roles. You can remember NPCs and set overrides without it. Open NPC Manager to review Always Show and Always Hide overrides. Choose Automatic to clear an override."},
-        {"Recover your settings and lists",
-            "Use Undo or /kp undo within 30 seconds of an individual removal. For bulk changes, open Backup & Restore to create a restore point or recover from the latest automatic point. Reset Settings to Defaults keeps your saved lists."},
-        {"Keep a portable backup",
-            "Export includes settings, player history, and saved NPCs by default. Clear any section you want to leave out. Click Prepare to Copy, press Ctrl+C, and save the text outside WoW. On Import, click Paste Backup and press Ctrl+V to preview it. Keep exports with player history private because they can contain names, notes, and tags."},
+        {"Player Lists",
+            "Choose what to remember from parties, raids, trades, whispers, and other encounters. Click List to browse a category or use /kp players to search across saved players, notes, and tags."},
+        {"NPC Lists",
+            "Right-click a creature's portrait to remember it, or use /kp npctoggle while targeting it. Under Remembered NPCs, click View List to find saved titles and locations. QuestieDB adds automatic NPC roles."},
+        {"Appearance",
+            "Set name formats, health-bar visibility, and category colors for player and NPC nameplates."},
+        {"Settings",
+            "Enable nameplate filters, choose which chat channels to track, and set how chat badges open messages. Use Map & Minimap to choose which lists appear in world-map bubbles."},
+        {"Backup & Restore",
+            "Create a restore point or export your settings, player history, and saved NPCs. Use Undo or /kp undo within 30 seconds of removing an individual entry."},
     }) do
         Label(body, section[1], 6, y, "GameFontNormal")
         local details = Label(body, section[2], 6, y - 19, "GameFontHighlight")
@@ -261,6 +269,13 @@ local function NewScrollingPage(parent, centerWhenFits, fixedTopHeight)
     return page, content, scroller
 end
 
+local function SetNaturalContentHeight(page, height)
+    if page.naturalContentHeight == height then return end
+    page.naturalContentHeight = height
+    page.fitHeightContent:SetHeight(height)
+    if page.OnNaturalHeightChanged then page.OnNaturalHeightChanged() end
+end
+
 local function SetCategoryTracking(key, checked)
     local category = key == "associated" and ns.AssociatedCategory or ns.PlayerCategoryByKey[key]
     if category.group then
@@ -306,6 +321,13 @@ local function SetupChoiceDropdown(dropdown, choices, get, set)
         for _, choice in ipairs(choices) do menu:CreateRadio(choice[2], IsSelected, set, choice[1]) end
     end)
     RegisterSettingsRefresher(function() dropdown:Update() end)
+end
+
+local function AddSettingsDropdown(section, title, y, choices, get, set)
+    Label(section, title, 3, y - 6, "GameFontHighlight")
+    local dropdown = Dropdown(section, SETTINGS_VALUE_X, y, 142)
+    SetupChoiceDropdown(dropdown, choices, get, set)
+    return dropdown
 end
 
 local function AddChoiceDropdown(body, x, y, width, title, choices, get, set)
@@ -442,7 +464,7 @@ local function AddRetentionDropdown(row, key, x, relayout)
 end
 
 local function NameplateSliderRow(parent, anchor, option)
-    local rowWidth = CONTENT_WIDTH - 2 * TABLE_LEFT
+    local rowWidth = parent:GetWidth() - 2 * APPEARANCE_PADDING
     local labelWidth, valueWidth, buttonWidth, columnGap = 136, 46, 74, 10
     local sliderX = labelWidth + columnGap
     local valueX = rowWidth - buttonWidth - columnGap - valueWidth
@@ -532,10 +554,38 @@ local function PlaceAt(control, parent, x, y)
     control:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
 end
 
+local function SettingsHeading(parent, title, x, y, width)
+    local heading = Label(parent, title, x, y, "GameFontNormal")
+    local divider = parent:CreateTexture(nil, "ARTWORK")
+    divider:SetColorTexture(0.55, 0.42, 0.23, 0.72)
+    divider:SetHeight(1)
+    divider:SetPoint("LEFT", heading, "RIGHT", 8, 0)
+    divider:SetPoint("RIGHT", parent, "TOPLEFT", x + width, y - heading:GetStringHeight() / 2)
+end
+
+local function SettingsDisclosure(parent, title, width, panel, relayout)
+    local disclosure = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    disclosure:SetSize(width, DISCLOSURE_HEIGHT)
+    disclosure:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
+    disclosure:SetBackdropColor(0.15, 0.12, 0.09, 0.75)
+    disclosure:SetBackdropBorderColor(0.46, 0.35, 0.21, 0.85)
+    disclosure:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    local indicator = Label(disclosure, "+", 10, -8, "GameFontNormal")
+    Label(disclosure, title, 27, -8, "GameFontNormal")
+    panel:Hide()
+    disclosure:SetScript("OnClick", function()
+        local expanded = not panel:IsShown()
+        panel:SetShown(expanded)
+        indicator:SetText(expanded and "-" or "+")
+        relayout(expanded)
+    end)
+    return disclosure
+end
+
 local NAMEPLATE_SETUP_OPTIONS = {
-    {key = "player", label = "Friendly Player Nameplates", detail = "See players you know nearby."},
-    {key = "npc", label = "Friendly NPC Nameplates", detail = "See vendors and remembered NPCs."},
-    {key = "always", label = "Always Show Nameplates", detail = "See nameplates outside combat."},
+    {key = "player", label = "Friendly Player Nameplates"},
+    {key = "npc", label = "Friendly NPC Nameplates"},
+    {key = "always", label = "Always Show Nameplates"},
 }
 
 local function NeedsFriendlyNPCPlates()
@@ -560,96 +610,83 @@ local function GetMissingNameplateSettings()
 end
 
 local function AddNameplateSetup(content, refresh)
-    local inset, width = 18, CONTENT_WIDTH - 36
-    local padding, detailX = 12, 201
-    local card = CreateFrame("Frame", nil, content, "InsetFrameTemplate")
-    card:SetWidth(width)
-    Label(card, "Nameplate setup", padding, -12, "GameFontNormal")
+    local padding, buttonWidth = 10, 145
+    local textWidth = SETTINGS_SECTION_WIDTH - 2 * padding
+    local card = CreateFrame("Frame", nil, content)
+    card:SetWidth(SETTINGS_SECTION_WIDTH)
+    local highlight = card:CreateTexture(nil, "BACKGROUND")
+    highlight:SetPoint("TOPLEFT", card, "TOPLEFT")
+    highlight:SetPoint("TOPRIGHT", card, "TOPRIGHT")
+    highlight:SetColorTexture(0.46, 0.28, 0.09, 0.32)
 
-    local function Text(value, x)
-        local text = Label(card, value, x, 0)
-        text:SetWidth(width - x - padding)
+    local function Text(width, font)
+        local text = Label(card, "", padding, 0, font)
+        text:SetWidth(width)
         text:SetJustifyH("LEFT")
         return text
     end
-    local function PlaceText(text, y, x, value)
+    local function PlaceText(text, y, value)
         text:SetShown(value ~= nil)
         if not value then return y end
         text:SetText(value)
-        PlaceAt(text, card, x, y)
-        return y - text:GetStringHeight() - 6
+        PlaceAt(text, card, padding, y)
+        return y - text:GetStringHeight() - 5
     end
 
-    local intro = Text("", padding)
     local rows = {}
     for _, option in ipairs(NAMEPLATE_SETUP_OPTIONS) do
-        local label = Text(option.label, padding)
-        label:SetWidth(detailX - padding - 8)
-        local detail = Text(option.detail, detailX)
-        detail:SetTextColor(0.76, 0.76, 0.76)
-        rows[option.key] = {label = label, detail = detail}
+        rows[option.key] = Text(textWidth - buttonWidth - padding, "GameFontNormal")
     end
-    local status = Text("", padding)
+    local status = Text(textWidth)
     status:SetTextColor(1, 0.78, 0.26)
-    local otherChecks = Label(card, "Other checks", padding, 0, "GameFontNormalSmall")
-    local notes = {Text("", padding), Text("", padding), Text("", padding)}
+    local notes = {Text(textWidth), Text(textWidth), Text(textWidth)}
     local pending, applying, failed = {}, false, false
-    local apply = Button(card, "Enable nameplate settings", 188, function()
+    local apply = Button(card, "Enable WoW settings", buttonWidth, function()
         if InCombatLockdown() then return end
         applying = true
         failed = not ns.EnableNameplateSettings(pending)
         applying = false
         refresh()
     end)
+    apply:SetPoint("TOPRIGHT", card, "TOPRIGHT", -padding, -6)
 
     return function(messages, top)
         if applying then return top - card:GetHeight() end
         local missing = GetMissingNameplateSettings()
         pending = {}
-        local y = -33
+        local y = -12
         for _, option in ipairs(NAMEPLATE_SETUP_OPTIONS) do
             local key = option.key
-            rows[key].label:SetShown(missing[key] == true)
-            rows[key].detail:SetShown(missing[key] == true)
             if missing[key] then pending[#pending + 1] = key end
+            y = PlaceText(rows[key], y, missing[key] and (option.label .. " is off.") or nil)
         end
         local hasSettings, hasNotes = #pending > 0, #messages > 0
         if not hasSettings then failed = false end
         card:SetShown(hasSettings or hasNotes)
-        if not hasSettings and not hasNotes then return end
-        PlaceAt(card, content, inset, top)
-
-        y = PlaceText(intro, y, padding, hasSettings and "Turn on these WoW settings to show the nameplates you’ve configured." or nil)
-        for _, key in ipairs(pending) do
-            local row = rows[key]
-            PlaceAt(row.label, card, padding, y)
-            PlaceAt(row.detail, card, detailX, y)
-            y = y - math.max(row.label:GetStringHeight(), row.detail:GetStringHeight()) - 6
-        end
         apply:SetShown(hasSettings)
-        local inCombat = InCombatLockdown()
-        if hasSettings then
-            apply:SetEnabled(not inCombat)
-            PlaceAt(apply, card, padding, y - 3)
-            y = y - 34
-        end
-        local feedback
-        if hasSettings and inCombat then
-            feedback = "Leave combat to apply these WoW settings."
-        elseif hasSettings and failed then
-            feedback = "WoW kept some settings off. You can change them in WoW’s Nameplates options."
-        end
-        y = PlaceText(status, y, padding, feedback)
+        highlight:SetShown(hasSettings)
+        if not hasSettings and not hasNotes then return end
+        PlaceAt(card, content, TABLE_LEFT, top)
 
-        otherChecks:SetShown(hasSettings and hasNotes)
-        if hasSettings and hasNotes then
-            PlaceAt(otherChecks, card, padding, y - 3)
-            y = y - otherChecks:GetStringHeight() - 9
+        if hasSettings then
+            local inCombat = InCombatLockdown()
+            apply:SetEnabled(not inCombat)
+            local feedback
+            if inCombat then
+                feedback = "Leave combat to apply these WoW settings."
+            elseif failed then
+                feedback = "WoW kept some settings off. You can change them in WoW’s Nameplates options."
+            end
+            y = PlaceText(status, math.min(y, -36), feedback) - 3
+            highlight:SetHeight(-y)
+        else
+            status:Hide()
+            y = 0
         end
-        for index, note in ipairs(notes) do y = PlaceText(note, y, padding, messages[index]) end
-        local height = -y + 6
-        card:SetHeight(height)
-        return top - height
+        if hasNotes then y = y - 6 end
+        for index, note in ipairs(notes) do y = PlaceText(note, y, messages[index]) end
+        card:SetHeight(-y)
+        return top + y
     end
 end
 
@@ -660,30 +697,41 @@ local function AnyPlayerTrackingEnabled()
     return false
 end
 
-local function AddLocationControls(parent)
-    local width = CONTENT_WIDTH - TABLE_LEFT - CONTENT_RIGHT_PADDING
+local function AddLocationControls(parent, relayout)
+    local width = SETTINGS_SECTION_WIDTH
     local section = CreateFrame("Frame", nil, parent)
     section:SetWidth(width)
-    Label(section, "Player locations", 0, 0, "GameFontNormal")
-    Checkbox(section, 0, -22, "Show player location bubbles on the world map",
+    SettingsHeading(section, "Map & Minimap", 0, 0, width)
+    Checkbox(section, 0, -21, "Show minimap button", KnownPlayersSettings.showMinimapButton, function(checked)
+        KnownPlayersSettings.showMinimapButton = checked
+        ns.RefreshMinimapButton()
+    end, function() return KnownPlayersSettings.showMinimapButton end)
+    Checkbox(section, 0, -47, "Show world map bubbles",
         KnownPlayersSettings.showGuildLocationWorldMap, function(checked)
             KnownPlayersSettings.showGuildLocationWorldMap = checked
             ns.RefreshGuildLocations()
             RefreshSettingsControls()
         end, function() return KnownPlayersSettings.showGuildLocationWorldMap end)
-    AddChoiceDropdown(section, 0, -71, 142, "Map memory", ns.LocationMemoryChoices, ns.GetLocationMemory, function(seconds)
+    AddSettingsDropdown(section, "Map memory", -74, ns.LocationMemoryChoices, ns.GetLocationMemory, function(seconds)
         KnownPlayersSettings.mapSightingSeconds = seconds
         ns.RefreshGuildLocations()
     end)
 
-    local boxTop, padding, rowHeight = 109, 12, 26
+    local rowTop, rowHeight, padding = 106, 26, 8
     local mapOrder = ns.GetMapLocationCategoryOrder()
     local box = CreateFrame("Frame", nil, section, "InsetFrameTemplate")
-    box:SetPoint("TOPLEFT", section, "TOPLEFT", 0, -boxTop)
-    local boxHeight = 40 + math.ceil(#mapOrder / 2) * rowHeight
-    box:SetSize(width, boxHeight)
-    section:SetHeight(boxTop + boxHeight)
-    Label(box, "Lists on the world map", padding, -padding, "GameFontNormal")
+    box:SetSize(width, 2 * padding + math.ceil(#mapOrder / 2) * rowHeight)
+    local collapsedHeight = rowTop + DISCLOSURE_HEIGHT
+    local disclosure = SettingsDisclosure(section, "Lists on the world map", width, box, function(expanded)
+        section:SetHeight(expanded and collapsedHeight + 3 + box:GetHeight() or collapsedHeight)
+        relayout()
+    end)
+    disclosure:SetPoint("TOPLEFT", section, "TOPLEFT", 0, -rowTop)
+    box:SetPoint("TOPLEFT", disclosure, "BOTTOMLEFT", 0, -3)
+    section:SetHeight(collapsedHeight)
+    local summary = disclosure:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    summary:SetPoint("RIGHT", disclosure, "RIGHT", -10, 0)
+
     local toggles = {}
     for _, category in ipairs(mapOrder) do
         toggles[category] = Checkbox(box, 0, 0, ns.GetPlayerCategoryLabel(category),
@@ -694,142 +742,19 @@ local function AddLocationControls(parent)
             end, function() return ns.IsMapLocationCategoryEnabled(category) end)
     end
     local function LayoutCategories()
-        for index, category in ipairs(ns.GetMapLocationCategoryOrder()) do
+        local order, selected = ns.GetMapLocationCategoryOrder(), 0
+        for index, category in ipairs(order) do
             local toggle = toggles[category]
             local column, row = (index - 1) % 2, math.floor((index - 1) / 2)
-            PlaceAt(toggle, box, padding + column * math.floor(width / 2), -30 - row * rowHeight)
+            PlaceAt(toggle, box, padding + column * math.floor(width / 2), -padding - row * rowHeight)
             toggle.Text:SetText(ns.GetPlayerCategoryLabel(category))
+            if ns.IsMapLocationCategoryEnabled(category) then selected = selected + 1 end
         end
+        summary:SetText(("%d of %d selected"):format(selected, #order))
     end
     LayoutCategories()
     RegisterSettingsRefresher(LayoutCategories)
     return section
-end
-
-local function BuildSettingsPage(parent)
-    local filterHeight = 156
-    local page, content, scroller = NewScrollingPage(parent, false, filterHeight)
-    local filterHeader = CreateFrame("Frame", nil, page)
-    filterHeader:SetPoint("TOPLEFT", page, "TOPLEFT", SCROLL_LEFT, -SCROLL_TOP)
-    filterHeader:SetPoint("TOPRIGHT", page, "TOPRIGHT", -SCROLL_RIGHT, -SCROLL_TOP)
-    filterHeader:SetHeight(filterHeight)
-    local about = Button(page, "About", 80, function() ShowAbout(page) end)
-    about:SetPoint("TOPRIGHT", page, "TOPRIGHT", -SCROLL_RIGHT - CONTENT_RIGHT_PADDING, -12)
-
-    local intro = Label(filterHeader,
-        "Recognize players you’ve met and choose which player and NPC nameplates to show.", 18, -16, "GameFontHighlight")
-    intro:SetWidth(320)
-    intro:SetJustifyH("LEFT")
-    Label(filterHeader, "Nameplate filtering", 18, -68, "GameFontNormal")
-    local playerFilter = Checkbox(filterHeader, 17, -92, "Enable player nameplate filtering",
-        KnownPlayersSettings.knownOnlyNameplates, ns.SetKnownOnlyNameplates,
-        function() return KnownPlayersSettings.knownOnlyNameplates end)
-    local npcFilter = Checkbox(filterHeader, 17, -121, "Enable NPC nameplate filtering",
-        KnownPlayersSettings.filterNPCNameplates, function(checked)
-            KnownPlayersSettings.filterNPCNameplates = checked
-            ns.SyncNPCNameplateCVars()
-            ns.RefreshKnownNameplates()
-        end, function() return KnownPlayersSettings.filterNPCNameplates end)
-
-    local optionStep = 29
-    local clickable
-    clickable = Checkbox(content, 17, 0, "Clickable nameplates",
-        KnownPlayersSettings.nameplatesClickable ~= false, function(checked)
-            if not ns.SetNameplatesClickable(checked) then
-                clickable:SetChecked(KnownPlayersSettings.nameplatesClickable ~= false)
-                print("|cff33ff99KnownPlayers:|r WoW could not change nameplate clicks.")
-            end
-        end, function() return KnownPlayersSettings.nameplatesClickable ~= false end)
-    local badgeClicks = Checkbox(content, 17, 0, "Clickable chat badges", KnownPlayersSettings.chatBadgesClickable,
-        function(checked)
-            KnownPlayersSettings.chatBadgesClickable = checked
-            ns.RefreshKnownNameplates()
-        end, function() return KnownPlayersSettings.chatBadgesClickable end)
-    local minimap = Checkbox(content, 17, 0, "Show minimap button",
-        KnownPlayersSettings.showMinimapButton, function(checked)
-            KnownPlayersSettings.showMinimapButton = checked
-            ns.RefreshMinimapButton()
-        end, function() return KnownPlayersSettings.showMinimapButton end)
-    local locations = AddLocationControls(content)
-
-    local Layout
-    local function Refresh() Layout() end
-    local layoutSetup = AddNameplateSetup(content, Refresh)
-
-    local footerGap = 18
-    local backups = Button(content, "Backup & Restore", 135, function() ns.OpenBackupWindow(page) end)
-    backups:SetPoint("TOPLEFT", locations, "BOTTOMLEFT", 0, -footerGap)
-    local reset = Button(content, "Reset Settings to Defaults", 205, function()
-        StaticPopup_Show("KNOWNPLAYERS_RESET_SETTINGS")
-    end)
-    reset:SetPoint("TOPLEFT", backups, "BOTTOMLEFT", 0, -6)
-    local version = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    version:SetPoint("TOPLEFT", reset, "BOTTOMLEFT", 0, -footerGap)
-    version:SetText("Version " .. ns.AddonVersion)
-    local repository = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    repository:SetPoint("TOPLEFT", version, "BOTTOMLEFT", 0, -5)
-    repository:SetText("https://github.com/Martnat8/KnownPlayers")
-
-    Layout = function()
-        clickable:SetEnabled(ns.CanSetNameplateClicks and ns.CanSetNameplateClicks() and not InCombatLockdown() or false)
-        local players = KnownPlayersSettings.knownOnlyNameplates
-        local npcs = KnownPlayersSettings.filterNPCNameplates
-        local questieReady = npcs and ns.IsQuestieDBConnected()
-        local messages = {}
-        if players and not AnyPlayerTrackingEnabled() then
-            messages[#messages + 1] = "Enable a tracking category in Player Lists so KnownPlayers can learn who you know."
-        end
-        if npcs then
-            if not questieReady then
-                messages[#messages + 1] = "Enable QuestieDB with API contract 4 for automatic NPC roles. Remembered NPCs and overrides can work without it."
-            else
-                local hasRole = false
-                for key, enabled in pairs(KnownPlayersSettings.npcServiceCategories) do
-                    if key ~= "manual" and enabled then hasRole = true; break end
-                end
-                if not hasRole then
-                    messages[#messages + 1] = "Enable the automatic roles you want to see in NPC Lists."
-                end
-            end
-        end
-        if (players and ns.HasUnfilteredOverheadNames("player"))
-            or (questieReady and ns.HasUnfilteredOverheadNames("npc")) then
-            messages[#messages + 1] = "WoW is still showing some overhead names outside the filter. Check WoW’s Names settings."
-        end
-        local setupBottom = layoutSetup(messages, 0)
-        local filteringBottom = setupBottom or 0
-        local locationOffset = 2 * optionStep + minimap:GetHeight() + 18
-        local footerHeight = 2 * footerGap + backups:GetHeight() + 6 + reset:GetHeight()
-            + version:GetStringHeight() + 5 + repository:GetStringHeight()
-        local groupHeight = locationOffset + locations:GetHeight() + footerHeight
-        local naturalHeight = -filteringBottom + groupHeight + 36
-        local heightChanged = page.naturalContentHeight ~= naturalHeight
-        page.naturalContentHeight = naturalHeight
-        local gap = math.max(18, (scroller:GetHeight() + filteringBottom - groupHeight) / 2)
-        local optionsY = filteringBottom - gap
-        PlaceAt(clickable, content, 17, optionsY)
-        PlaceAt(badgeClicks, content, 17, optionsY - optionStep)
-        PlaceAt(minimap, content, 17, optionsY - 2 * optionStep)
-        PlaceAt(locations, content, 18, optionsY - locationOffset)
-        content:SetHeight(-filteringBottom + groupHeight + 2 * gap)
-        if heightChanged and page.OnNaturalHeightChanged then page.OnNaturalHeightChanged() end
-    end
-    playerFilter:HookScript("OnClick", Refresh)
-    npcFilter:HookScript("OnClick", Refresh)
-    scroller:HookScript("OnSizeChanged", Refresh)
-    RegisterSettingsRefresher(Refresh)
-    Refresh()
-
-    local events = CreateFrame("Frame", nil, page)
-    events:RegisterEvent("ADDON_LOADED")
-    events:RegisterEvent("CVAR_UPDATE")
-    events:RegisterEvent("PLAYER_ENTERING_WORLD")
-    events:RegisterEvent("PLAYER_REGEN_DISABLED")
-    events:RegisterEvent("PLAYER_REGEN_ENABLED")
-    events:SetScript("OnEvent", function(_, event, key)
-        if page:IsVisible() and (event ~= "ADDON_LOADED" or key == "QuestieDB") then Refresh() end
-    end)
-    return page
 end
 
 local function AddAvoidTrackingLabel(row)
@@ -854,14 +779,17 @@ end
 
 local function AddPriorityTable(body, top, options)
     local orderKey = options.orderKey
-    Label(body, options.player and "Track category" or "Show category",
-        TABLE_LEFT + TRACKING_CONTROLS.trackingX + 6, top, "GameFontNormalSmall")
-    if options.player then
-        Label(body, "Remember for", TABLE_LEFT + TRACKING_CONTROLS.durationX + 3, top, "GameFontNormalSmall")
+    local left = options.chat and 10 or TABLE_LEFT
+    local rowWidth = options.chat and body:GetWidth() - 2 * left or SETTINGS_SECTION_WIDTH
+    local retain = options.player or options.chat
+    local heading = options.chat and "Track channel" or (options.player and "Track category" or "Show category")
+    Label(body, heading, left + TRACKING_CONTROLS.trackingX + 6, top, "GameFontNormalSmall")
+    if retain then
+        Label(body, "Remember for", left + TRACKING_CONTROLS.durationX + 3, top, "GameFontNormalSmall")
     end
 
     local rows = {}
-    local scroller = body:GetParent()
+    local scroller = options.scroller or body:GetParent()
     local guide = body:CreateTexture(nil, "OVERLAY")
     guide:SetColorTexture(0.96, 0.77, 0.33, 1)
     guide:SetHeight(2)
@@ -869,36 +797,23 @@ local function AddPriorityTable(body, top, options)
     local dragGlow = body:CreateTexture(nil, "BACKGROUND")
     dragGlow:SetColorTexture(0.96, 0.77, 0.33, 0.15)
     dragGlow:Hide()
-    local divider
-    if options.player then
-        divider = body:CreateTexture(nil, "ARTWORK")
-        divider:SetColorTexture(0.65, 0.57, 0.43, 0.45)
-        divider:SetSize(CONTENT_WIDTH - TABLE_LEFT - CONTENT_RIGHT_PADDING, 1)
-    end
     local drag
 
     local function Layout()
         local order = KnownPlayersSettings[orderKey]
         local y = top - 22
-        local previousWasChat = false
         for _, key in ipairs(order) do
-            local isChat = options.player and ns.IsPublicChatCategory(key)
-            if previousWasChat and not isChat then
-                divider:ClearAllPoints()
-                divider:SetPoint("TOPLEFT", body, "TOPLEFT", TABLE_LEFT, y - 5)
-                y = y - 12
-            end
-            previousWasChat = isChat
             local row = rows[key]
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", body, "TOPLEFT", TABLE_LEFT, y)
-            row.tracking:SetChecked(options.enabled(key))
-            if row.avoidLabelButton then
-                local label = row.tracking.Text
-                label:SetText(options.getLabel(key))
-                row.avoidLabelButton:SetSize(label:GetStringWidth(), label:GetStringHeight())
+            if row then
+                PlaceAt(row, body, left, y)
+                row.tracking:SetChecked(options.enabled(key))
+                if row.avoidLabelButton then
+                    local label = row.tracking.Text
+                    label:SetText(options.getLabel(key))
+                    row.avoidLabelButton:SetSize(label:GetStringWidth(), label:GetStringHeight())
+                end
+                y = y - row:GetHeight()
             end
-            y = y - row:GetHeight()
         end
         if options.afterRows then options.afterRows(y)
         else body:SetHeight(-y + 16) end
@@ -920,16 +835,19 @@ local function AddPriorityTable(body, top, options)
                 if nextScroll ~= scroll then scroller:SetVerticalScroll(nextScroll) end
             end
         end
-        local destination = #drag.order
+        if options.chat then
+            local topEdge, bottomEdge = body:GetTop(), body:GetBottom()
+            if not topEdge or not bottomEdge or y > topEdge or y < bottomEdge then return end
+        end
+        local destination
         for index, key in ipairs(drag.order) do
-            local bottom = rows[key]:GetBottom()
-            if bottom and y >= bottom then
+            local row = rows[key]
+            if row then
                 destination = index
-                break
+                local bottom = row:GetBottom()
+                if bottom and y >= bottom then break end
             end
         end
-        if options.player
-            and ns.IsPublicChatCategory(drag.order[drag.index]) ~= ns.IsPublicChatCategory(drag.order[destination]) then return end
         return destination
     end
 
@@ -953,9 +871,9 @@ local function AddPriorityTable(body, top, options)
     end
 
     local ready = false
-    for _, key in ipairs(KnownPlayersSettings[orderKey]) do
+    local function AddRow(key)
         local row = CreateFrame("Frame", nil, body)
-        row:SetSize(CONTENT_WIDTH - TABLE_LEFT - CONTENT_RIGHT_PADDING, options.rowHeight or ROW_HEIGHT)
+        row:SetSize(rowWidth, options.rowHeight or ROW_HEIGHT)
         rows[key] = row
         local handle = CreateFrame("Button", nil, row)
         handle:SetSize(TRACKING_CONTROLS.handle, 25)
@@ -975,7 +893,7 @@ local function AddPriorityTable(body, top, options)
                 barb:SetRotation(-direction * side * math.pi / 4)
             end
         end
-        AddControlTooltip(handle, options.player and "Drag to change priority within this group" or "Drag to change priority")
+        AddControlTooltip(handle, "Drag to change priority")
         handle:SetScript("OnDragStart", function(self)
             CancelDrag()
             local order = KnownPlayersSettings[orderKey]
@@ -1010,21 +928,195 @@ local function AddPriorityTable(body, top, options)
             options.setEnabled(key, checked)
         end)
         if options.player and key == "avoid" then AddAvoidTrackingLabel(row) end
-        if options.player then
+        if retain then
             AddRetentionDropdown(row, key, TRACKING_CONTROLS.durationX, function()
                 if ready then Layout() end
             end)
         end
-        if options.player and not ns.IsPublicChatCategory(key) then
+        if options.player then
             local list = Button(row, "List", TRACKING_CONTROLS.manage, function()
                 ns.OpenPlayerList(key, options.page)
             end)
             list:SetPoint("TOPLEFT", row, "TOPLEFT", TRACKING_CONTROLS.manageX, -1)
         end
     end
+    for _, key in ipairs(KnownPlayersSettings[orderKey]) do
+        if ns.IsPublicChatCategory(key) == (options.chat == true) then AddRow(key) end
+    end
     ready = true
     Layout()
     RegisterSettingsRefresher(Layout)
+end
+
+local function AddChatBadgeControls(parent, scroller, relayout)
+    local width = SETTINGS_SECTION_WIDTH
+    local section = CreateFrame("Frame", nil, parent)
+    section:SetWidth(width)
+    SettingsHeading(section, "Chat Badges", 0, 0, width)
+    local openMessage, bubbleDuration
+    local function RefreshAvailability()
+        local enabled = KnownPlayersSettings.showChatBadges
+        openMessage:SetEnabled(enabled)
+        bubbleDuration:SetEnabled(enabled and KnownPlayersSettings.chatBadgeMessageMode ~= "off")
+    end
+    Checkbox(section, 0, -21, "Enable chat badges", KnownPlayersSettings.showChatBadges, function(checked)
+        KnownPlayersSettings.showChatBadges = checked
+        RefreshAvailability()
+        ns.RefreshKnownNameplates()
+    end, function() return KnownPlayersSettings.showChatBadges end)
+    openMessage = AddSettingsDropdown(section, "Open message", -48, ns.ChatBadgeMessageChoices,
+        function() return KnownPlayersSettings.chatBadgeMessageMode end, function(mode)
+            KnownPlayersSettings.chatBadgeMessageMode = mode
+            RefreshAvailability()
+            ns.RefreshKnownNameplates()
+        end)
+    AddControlTooltip(openMessage, "Choose how a badge opens the player's latest remembered message.")
+    bubbleDuration = AddSettingsDropdown(section, "Bubble duration", -76, ns.ChatBubbleDurationChoices,
+        function() return KnownPlayersSettings.chatBubbleSeconds end,
+        function(seconds) KnownPlayersSettings.chatBubbleSeconds = seconds end)
+    RefreshAvailability()
+    RegisterSettingsRefresher(RefreshAvailability)
+
+    local rowTop = 108
+    local collapsedHeight = rowTop + DISCLOSURE_HEIGHT
+    local panel = CreateFrame("Frame", nil, section, "InsetFrameTemplate")
+    panel:SetWidth(width)
+    local disclosure = SettingsDisclosure(section, "Tracked chat channels", width, panel, function(expanded)
+        section:SetHeight(expanded and collapsedHeight + 3 + panel:GetHeight() or collapsedHeight)
+        relayout()
+    end)
+    disclosure:SetPoint("TOPLEFT", section, "TOPLEFT", 0, -rowTop)
+    panel:SetPoint("TOPLEFT", disclosure, "BOTTOMLEFT", 0, -3)
+    section:SetHeight(collapsedHeight)
+    local summary = disclosure:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    summary:SetPoint("RIGHT", disclosure, "RIGHT", -10, 0)
+    local function RefreshCount()
+        local selected, total = 0, 0
+        for _, category in ipairs(ns.PlayerCategories) do
+            if category.publicChat then
+                total = total + 1
+                if ns.CategoryTrackingEnabled(category.key) then selected = selected + 1 end
+            end
+        end
+        summary:SetText(("%d of %d selected"):format(selected, total))
+    end
+    AddPriorityTable(panel, -9, {
+        chat = true,
+        scroller = scroller,
+        orderKey = "nameplateColorOrder",
+        getLabel = ns.GetPlayerCategoryLabel,
+        enabled = ns.CategoryTrackingEnabled,
+        setEnabled = function(key, checked)
+            SetCategoryTracking(key, checked)
+            RefreshCount()
+            relayout()
+        end,
+    })
+    RefreshCount()
+    RegisterSettingsRefresher(RefreshCount)
+    return section
+end
+
+local function BuildSettingsPage(parent)
+    local filterHeight = 70
+    local rightColumn = TABLE_LEFT + math.floor(SETTINGS_SECTION_WIDTH / 2)
+    local page, content, scroller = NewScrollingPage(parent, false, filterHeight)
+    local filterHeader = CreateFrame("Frame", nil, page)
+    filterHeader:SetPoint("TOPLEFT", page, "TOPLEFT", SCROLL_LEFT, -SCROLL_TOP)
+    filterHeader:SetPoint("TOPRIGHT", page, "TOPRIGHT", -SCROLL_RIGHT, -SCROLL_TOP)
+    filterHeader:SetHeight(filterHeight)
+    local about = Button(page, "About", 80, function() ShowAbout(page) end)
+    about:SetPoint("TOPRIGHT", page, "TOPRIGHT", -SCROLL_RIGHT - CONTENT_RIGHT_PADDING, -12)
+
+    SettingsHeading(filterHeader, "Nameplates", TABLE_LEFT, -16, SETTINGS_SECTION_WIDTH - about:GetWidth() - 12)
+    local playerFilter = Checkbox(filterHeader, TABLE_LEFT, -38, "Filter player nameplates",
+        KnownPlayersSettings.knownOnlyNameplates, ns.SetKnownOnlyNameplates,
+        function() return KnownPlayersSettings.knownOnlyNameplates end)
+    local npcFilter = Checkbox(filterHeader, rightColumn, -38, "Filter NPC nameplates",
+        KnownPlayersSettings.filterNPCNameplates, function(checked)
+            KnownPlayersSettings.filterNPCNameplates = checked
+            ns.SyncNPCNameplateCVars()
+            ns.RefreshKnownNameplates()
+        end, function() return KnownPlayersSettings.filterNPCNameplates end)
+
+    local clickable
+    clickable = Checkbox(content, TABLE_LEFT, 0, "Clickable nameplates",
+        KnownPlayersSettings.nameplatesClickable ~= false, function(checked)
+            if not ns.SetNameplatesClickable(checked) then
+                clickable:SetChecked(KnownPlayersSettings.nameplatesClickable ~= false)
+                print("|cff33ff99KnownPlayers:|r WoW could not change nameplate clicks.")
+            end
+        end, function() return KnownPlayersSettings.nameplatesClickable ~= false end)
+    local Layout
+    local function Refresh() Layout() end
+    local layoutSetup = AddNameplateSetup(content, Refresh)
+    local chat = AddChatBadgeControls(content, scroller, Refresh)
+    local locations = AddLocationControls(content, Refresh)
+
+    local data = CreateFrame("Frame", nil, content)
+    data:SetSize(SETTINGS_SECTION_WIDTH, 51)
+    SettingsHeading(data, "Saved Data", 0, 0, SETTINGS_SECTION_WIDTH)
+    local backups = Button(data, "Backup & Restore", 135, function() ns.OpenBackupWindow(page) end)
+    backups:SetPoint("TOPLEFT", data, "TOPLEFT", 0, -26)
+    local reset = Button(data, "Reset Settings…", 124, function()
+        StaticPopup_Show("KNOWNPLAYERS_RESET_SETTINGS")
+    end)
+    reset:SetNormalFontObject(GameFontHighlightSmall)
+    reset:SetPoint("TOPRIGHT", data, "TOPRIGHT", 0, -26)
+
+    Layout = function()
+        clickable:SetEnabled(ns.CanSetNameplateClicks and ns.CanSetNameplateClicks() and not InCombatLockdown() or false)
+        local players = KnownPlayersSettings.knownOnlyNameplates
+        local npcs = KnownPlayersSettings.filterNPCNameplates
+        local questieReady = npcs and ns.IsQuestieDBConnected()
+        local messages = {}
+        if players and not AnyPlayerTrackingEnabled() then
+            messages[#messages + 1] = "Enable tracking in Player Lists or Chat Badges so KnownPlayers can learn who you know."
+        end
+        if npcs then
+            if not questieReady then
+                messages[#messages + 1] = "Enable QuestieDB with API contract 4 for automatic NPC roles. Remembered NPCs and overrides can work without it."
+            else
+                local hasRole = false
+                for key, enabled in pairs(KnownPlayersSettings.npcServiceCategories) do
+                    if key ~= "manual" and enabled then hasRole = true; break end
+                end
+                if not hasRole then
+                    messages[#messages + 1] = "Enable the automatic roles you want to see in NPC Lists."
+                end
+            end
+        end
+        if (players and ns.HasUnfilteredOverheadNames("player"))
+            or (questieReady and ns.HasUnfilteredOverheadNames("npc")) then
+            messages[#messages + 1] = "WoW is still showing some overhead names outside the filter. Check WoW’s Names settings."
+        end
+        local setupBottom = layoutSetup(messages, -4)
+        local optionsY = setupBottom and setupBottom - 10 or -4
+        local chatY = optionsY - clickable:GetHeight() - 16
+        local locationsY = chatY - chat:GetHeight() - 18
+        local dataY = locationsY - locations:GetHeight() - 18
+        PlaceAt(clickable, content, TABLE_LEFT, optionsY)
+        PlaceAt(chat, content, TABLE_LEFT, chatY)
+        PlaceAt(locations, content, TABLE_LEFT, locationsY)
+        PlaceAt(data, content, TABLE_LEFT, dataY)
+        SetNaturalContentHeight(page, -dataY + data:GetHeight() + 14)
+    end
+    playerFilter:HookScript("OnClick", Refresh)
+    npcFilter:HookScript("OnClick", Refresh)
+    page:HookScript("OnShow", Refresh)
+    RegisterSettingsRefresher(Refresh)
+    Refresh()
+
+    local events = CreateFrame("Frame", nil, page)
+    events:RegisterEvent("ADDON_LOADED")
+    events:RegisterEvent("CVAR_UPDATE")
+    events:RegisterEvent("PLAYER_ENTERING_WORLD")
+    events:RegisterEvent("PLAYER_REGEN_DISABLED")
+    events:RegisterEvent("PLAYER_REGEN_ENABLED")
+    events:SetScript("OnEvent", function(_, event, key)
+        if page:IsVisible() and (event ~= "ADDON_LOADED" or key == "QuestieDB") then Refresh() end
+    end)
+    return page
 end
 
 local function NPCLabelLookup()
@@ -1036,8 +1128,7 @@ end
 local function BuildPlayerPage(parent)
     local page, body = NewScrollingPage(parent)
     Label(body, "The highest enabled category sets the color. Click List to see its saved players.", 21, -14)
-    Label(body, "Chat memory is tied to each chat category’s Remember for setting.", 21, -33, "GameFontHighlightSmall")
-    AddPriorityTable(body, -57, {
+    AddPriorityTable(body, -36, {
         player = true,
         page = page,
         orderKey = "nameplateColorOrder",
@@ -1049,21 +1140,19 @@ local function BuildPlayerPage(parent)
 end
 
 local function BuildNPCPage(parent)
-    local page, body = NewScrollingPage(parent)
+    local page, body, scroller = NewScrollingPage(parent)
 
-    local managerWidth = 118
-    local manager = Button(body, "NPC Manager", managerWidth, function() ns.OpenPlayerList("npc", page) end)
-    manager:SetPoint("TOPRIGHT", body, "TOPRIGHT", -CONTENT_RIGHT_PADDING, -8)
-    local sourceHeading = Label(body, "", 21, -12, "GameFontNormal")
-    sourceHeading:SetWidth(CONTENT_WIDTH - 21 - CONTENT_RIGHT_PADDING - managerWidth - 12)
-    sourceHeading:SetMaxLines(2)
-    sourceHeading:SetJustifyH("LEFT")
-    Label(body, "Automatic NPC roles come from the separately installed QuestieDB addon.", 21, -42)
-    Label(body, "Higher categories take priority for NPCs with several roles.", 21, -62)
+    local sectionGap = 12
+    local categories = CreateFrame("Frame", nil, body)
+    categories:SetWidth(CONTENT_WIDTH)
+    categories:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -sectionGap)
+    SettingsHeading(categories, "Nameplate Categories", TABLE_LEFT, 0, SETTINGS_SECTION_WIDTH)
+    local sourceStatus = categories:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    sourceStatus:SetPoint("TOPRIGHT", categories, "TOPRIGHT", -CONTENT_RIGHT_PADDING, -21)
     local function RefreshSourceStatus()
-        local status = ns.GetNPCDataSourceStatus():gsub(" %- automatic NPC categories unavailable$", "")
+        local status = ns.GetNPCDataSourceStatus():gsub("^QuestieDB ", ""):gsub(" %- automatic NPC categories unavailable$", "")
         local color = ns.IsQuestieDBConnected() and "ff59ff73" or "ffff5454"
-        sourceHeading:SetText("NPC database - |c" .. color .. status .. "|r")
+        sourceStatus:SetText("QuestieDB |c" .. color .. status .. "|r")
     end
     RegisterSettingsRefresher(RefreshSourceStatus)
     local sourceEvents = CreateFrame("Frame", nil, page)
@@ -1073,25 +1162,28 @@ local function BuildNPCPage(parent)
     end)
     RefreshSourceStatus()
 
-    local management = CreateFrame("Frame", nil, body)
-    management:SetWidth(CONTENT_WIDTH - 42)
-    Label(management, "Manually remembered NPCs", 0, -4, "GameFontNormal")
-    local retentionOffset = 25
-    local retention = CreateFrame("Frame", nil, management)
-    retention:SetSize(management:GetWidth(), ROW_HEIGHT)
-    retention:SetPoint("TOPLEFT", management, "TOPLEFT", 0, -retentionOffset)
-    Label(retention, "Remember for", 0, -8)
-    local managementY
-    local function LayoutManagement()
-        management:SetHeight(retentionOffset + retention:GetHeight() + 6)
-        if managementY then body:SetHeight(-managementY + management:GetHeight()) end
+    local remembered = CreateFrame("Frame", nil, body)
+    remembered:SetWidth(CONTENT_WIDTH)
+    remembered:SetPoint("TOPLEFT", categories, "BOTTOMLEFT", 0, -sectionGap)
+    local list = Button(remembered, "View List", 106, function() ns.OpenPlayerList("npc", page) end)
+    list:SetPoint("TOPRIGHT", remembered, "TOPRIGHT", -CONTENT_RIGHT_PADDING, 3)
+    SettingsHeading(remembered, "Remembered NPCs", TABLE_LEFT, -3, SETTINGS_SECTION_WIDTH - list:GetWidth() - 12)
+    local retentionTop = 29
+    local retention = CreateFrame("Frame", nil, remembered)
+    retention:SetSize(SETTINGS_SECTION_WIDTH, ROW_HEIGHT)
+    retention:SetPoint("TOPLEFT", remembered, "TOPLEFT", TABLE_LEFT, -retentionTop)
+    Label(retention, "Remember for", 3, -8, "GameFontHighlight")
+    local function UpdatePageHeight()
+        remembered:SetHeight(retentionTop + retention:GetHeight())
+        body:SetHeight(3 * sectionGap + categories:GetHeight() + remembered:GetHeight())
     end
-    AddRetentionDropdown(retention, "npc", TRACKING_CONTROLS.durationX, LayoutManagement)
-    LayoutManagement()
+    AddRetentionDropdown(retention, "npc", SETTINGS_VALUE_X, UpdatePageHeight)
 
-    AddPriorityTable(body, -82, {
+    local priorityHint = Label(categories, "Drag to set priority.", 0, 0)
+    AddPriorityTable(categories, -21, {
         orderKey = "npcNameplateColorOrder",
         rowHeight = 28,
+        scroller = scroller,
         getLabel = NPCLabelLookup(),
         enabled = function(key) return KnownPlayersSettings.npcServiceCategories[key] == true end,
         setEnabled = function(key, checked)
@@ -1099,10 +1191,9 @@ local function BuildNPCPage(parent)
             ns.RefreshKnownNameplates()
         end,
         afterRows = function(y)
-            managementY = y - 12
-            management:ClearAllPoints()
-            management:SetPoint("TOPLEFT", body, "TOPLEFT", 21, managementY)
-            LayoutManagement()
+            PlaceAt(priorityHint, categories, TABLE_LEFT + 3, y - 6)
+            categories:SetHeight(-y + priorityHint:GetStringHeight() + 18)
+            UpdatePageHeight()
         end,
     })
     return page
@@ -1112,32 +1203,32 @@ local NAME_CHOICES = {{"full", "Full name"}, {"first", "First name"}}
 local HEALTH_CHOICES = {{"always", "Always"}, {"combat", "In combat"}, {"never", "Never"}}
 local SUMMON_HEALTH_CHOICES = {{"default", "Default"}, unpack(HEALTH_CHOICES)}
 local HEALTH_BAR_OFFSET = 53
+local NAME_FORMAT_Y, HEALTH_BAR_Y = -48, -78
 
-local function AddAppearanceControls(box, isNPC)
-    local padding = 12
-    local nameToggleY = -82
-    local width = box:GetWidth() - 2 * padding
-    Label(box, isNPC and "NPC nameplates" or "Player nameplates", padding, -12, "GameFontNormal")
+local function AddNameplateDisplayColumn(box, x, width, isNPC)
+    local heading = Label(box, isNPC and "NPCs" or "Players", x, -29, "GameFontNormalSmall")
+    heading:SetWidth(width)
+    heading:SetJustifyH("CENTER")
     local nameKey = isNPC and "npcNameDisplayMode" or "nameDisplayMode"
     local healthKey = isNPC and "npcHealthBarMode" or "playerHealthBarMode"
     local setHealth = isNPC and ns.SetNPCHealthBarMode or ns.SetPlayerHealthBarMode
-    AddChoiceDropdown(box, padding, -53, width, isNPC and "NPC name" or "Character name",
+    SetupChoiceDropdown(Dropdown(box, x, NAME_FORMAT_Y, width),
         NAME_CHOICES, function() return KnownPlayersSettings[nameKey] end, function(mode)
             KnownPlayersSettings[nameKey] = mode
             ns.RefreshKnownNameplates()
         end)
+    SetupChoiceDropdown(Dropdown(box, x, HEALTH_BAR_Y, width), HEALTH_CHOICES,
+        function() return KnownPlayersSettings[healthKey] end, setHealth)
     local label = isNPC and "Show NPC title" or "Show guild name"
     local extraKey = isNPC and "showNPCTitle" or "showGuildInNamesOnly"
-    Checkbox(box, padding, nameToggleY, label, KnownPlayersSettings[extraKey], function(checked)
+    Checkbox(box, x, -106, label, KnownPlayersSettings[extraKey], function(checked)
         KnownPlayersSettings[extraKey] = checked
         ns.RefreshKnownNameplates()
     end, function() return KnownPlayersSettings[extraKey] end)
-    AddChoiceDropdown(box, padding, nameToggleY - HEALTH_BAR_OFFSET, width, "Health bar", HEALTH_CHOICES,
-        function() return KnownPlayersSettings[healthKey] end, setHealth)
 end
 
 local function AddSummonAppearanceControls(box, isTotem)
-    local padding = 12
+    local padding = APPEARANCE_PADDING
     local nameToggleY = -61
     local healthKey = isTotem and "totemHealthBarMode" or "minionHealthBarMode"
     local nameKey = isTotem and "showTotemName" or "showMinionName"
@@ -1188,7 +1279,7 @@ local function AddNameplateSliders(page, body, anchor)
             if callback then callback() end
         end
     end)
-    return row, height
+    return height
 end
 
 local function AddColorTable(box, title, orderKey, getLabel, getColor, colorKey)
@@ -1249,13 +1340,13 @@ local function AddColorTable(box, title, orderKey, getLabel, getColor, colorKey)
     RegisterSettingsRefresher(Refresh)
 end
 
-local function AddAppearanceBoxes(body, anchor, anchorPoint, x, y, height)
+local function AddAppearanceBoxes(parent, height)
     local gap = 12
-    local width = math.floor((CONTENT_WIDTH - 2 * TABLE_LEFT - gap) / 2)
-    local left = CreateFrame("Frame", nil, body, "InsetFrameTemplate")
+    local width = math.floor((parent:GetWidth() - gap) / 2)
+    local left = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
     left:SetSize(width, height)
-    left:SetPoint("TOPLEFT", anchor, anchorPoint, x, y)
-    local right = CreateFrame("Frame", nil, body, "InsetFrameTemplate")
+    left:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
+    local right = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
     right:SetSize(width, height)
     right:SetPoint("TOPLEFT", left, "TOPRIGHT", gap, 0)
     return left, right
@@ -1263,34 +1354,67 @@ end
 
 local function BuildAppearancePage(parent)
     local page, body = NewScrollingPage(parent, true)
-    local appearanceTop, appearanceHeight = -14, 173
-    local playerAppearance, npcAppearance =
-        AddAppearanceBoxes(body, body, "TOPLEFT", TABLE_LEFT, appearanceTop, appearanceHeight)
-    AddAppearanceControls(playerAppearance, false)
-    AddAppearanceControls(npcAppearance, true)
-    local summonGap, summonHeight = 12, 148
-    local minionAppearance, totemAppearance =
-        AddAppearanceBoxes(body, playerAppearance, "BOTTOMLEFT", 0, -summonGap, summonHeight)
+    local width, padding, gap = SETTINGS_SECTION_WIDTH, APPEARANCE_PADDING, 12
+    local names = CreateFrame("Frame", nil, body, "InsetFrameTemplate")
+    names:SetWidth(width)
+    local insideWidth = width - 2 * padding
+    SettingsHeading(names, "Names & Health", padding, -9, insideWidth)
+    local labelWidth = 98
+    local columnWidth = math.floor((insideWidth - labelWidth - gap) / 2)
+    Label(names, "Name format", padding, NAME_FORMAT_Y - 6, "GameFontHighlight")
+    Label(names, "Health bar", padding, HEALTH_BAR_Y - 6, "GameFontHighlight")
+    AddNameplateDisplayColumn(names, padding + labelWidth, columnWidth, false)
+    AddNameplateDisplayColumn(names, padding + labelWidth + columnWidth + gap, columnWidth, true)
+
+    local summons = CreateFrame("Frame", nil, names)
+    summons:SetWidth(insideWidth)
+    local summonTop = 140
+    local summonHeight = 148
+    local minionAppearance, totemAppearance = AddAppearanceBoxes(summons, summonHeight)
     AddSummonAppearanceControls(minionAppearance, false)
     AddSummonAppearanceControls(totemAppearance, true)
-    local helpTop = appearanceTop - appearanceHeight - summonGap - summonHeight - 8
-    local summonHelp = Label(body,
+    local summonHelp = Label(summons,
         "Default follows the player health-bar setting for friendly units while player filtering is on.",
-        TABLE_LEFT, helpTop, "GameFontHighlightSmall")
-    summonHelp:SetWidth(CONTENT_WIDTH - 2 * TABLE_LEFT)
+        0, -summonHeight - 8, "GameFontHighlightSmall")
+    summonHelp:SetWidth(insideWidth)
     summonHelp:SetJustifyH("LEFT")
-    local sliderTop = helpTop - summonHelp:GetStringHeight() - 15
-    local heading = Label(body, "Distance and opacity", TABLE_LEFT, sliderTop, "GameFontNormal")
-    local last, sliderHeight = AddNameplateSliders(page, body, heading)
+    summons:SetHeight(summonHeight + 8 + summonHelp:GetStringHeight())
+
+    local distance = CreateFrame("Frame", nil, body, "InsetFrameTemplate")
+    distance:SetWidth(width)
+    local heading = Label(distance, "Distance & Opacity", padding, -padding, "GameFontNormal")
+    local sliderHeight = AddNameplateSliders(page, distance, heading)
+    distance:SetHeight(2 * padding + heading:GetStringHeight() + sliderHeight)
+
     local colorHeight = 40 + math.max(#KnownPlayersSettings.nameplateColorOrder,
         #KnownPlayersSettings.npcNameplateColorOrder) * ROW_HEIGHT
-    local colorGap = 9
-    local playerColors, npcColors = AddAppearanceBoxes(body, last, "BOTTOMLEFT", 0, -colorGap, colorHeight)
+    local colors = CreateFrame("Frame", nil, body)
+    colors:SetSize(width, colorHeight)
+    local playerColors, npcColors = AddAppearanceBoxes(colors, colorHeight)
     AddColorTable(playerColors, "Player category colors", "nameplateColorOrder",
         ns.GetPlayerCategoryLabel, ns.GetNameplateCategoryColor, "nameplateCategoryColors")
     AddColorTable(npcColors, "NPC category colors", "npcNameplateColorOrder",
         NPCLabelLookup(), ns.GetNPCNameplateCategoryColor, "npcNameplateCategoryColors")
-    body:SetHeight(-sliderTop + heading:GetStringHeight() + sliderHeight + colorGap + colorHeight + 20)
+
+    local function PlaceSection(section, y)
+        PlaceAt(section, body, TABLE_LEFT, y)
+        return y - section:GetHeight()
+    end
+
+    local summonGap = 4
+    local function Layout(expanded)
+        local namesHeight = summonTop + DISCLOSURE_HEIGHT + padding
+        if expanded then namesHeight = namesHeight + summonGap + summons:GetHeight() end
+        names:SetHeight(namesHeight)
+        local bottom = PlaceSection(names, -gap)
+        bottom = PlaceSection(distance, bottom - gap)
+        bottom = PlaceSection(colors, bottom - gap)
+        SetNaturalContentHeight(page, -bottom + gap)
+    end
+    local summonButton = SettingsDisclosure(names, "Minions & Totems", insideWidth, summons, Layout)
+    summonButton:SetPoint("TOPLEFT", names, "TOPLEFT", padding, -summonTop)
+    summons:SetPoint("TOPLEFT", summonButton, "BOTTOMLEFT", 0, -summonGap)
+    Layout(false)
     return page
 end
 

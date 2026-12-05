@@ -19,16 +19,30 @@ for _, category in ipairs(ns.PlayerCategories) do categories[category.key] = cat
 ns.PlayerCategoryByKey = categories
 ns.AssociatedCategory = {key = "associated", label = "Known Battle.net Alts", tracking = "trackBattleNetAssociations"}
 ns.ChatRetentionChoices = {{30, "30 seconds"}, {60, "1 minute"}, {120, "2 minutes"}, {300, "5 minutes"}}
+ns.ChatBadgeMessageChoices = {{"click", "On click"}, {"hover", "On hover"}, {"off", "Off"}}
+ns.ChatBubbleDurationChoices = {{3, "3 seconds"}, {5, "5 seconds"}, {10, "10 seconds"}, {15, "15 seconds"}}
 ns.LocationMemoryChoices = {
     {30, "30 seconds"}, {60, "1 minute"}, {120, "2 minutes"}, {300, "5 minutes"},
     {900, "15 minutes"}, {1800, "30 minutes"},
 }
 
-function ns.IsLocationMemoryDuration(seconds)
-    for _, choice in ipairs(ns.LocationMemoryChoices) do
-        if seconds == choice[1] then return true end
+local function IsChoice(value, choices)
+    for _, choice in ipairs(choices) do
+        if value == choice[1] then return true end
     end
     return false
+end
+
+function ns.IsChatBadgeMessageMode(mode)
+    return IsChoice(mode, ns.ChatBadgeMessageChoices)
+end
+
+function ns.IsChatBubbleDuration(seconds)
+    return IsChoice(seconds, ns.ChatBubbleDurationChoices)
+end
+
+function ns.IsLocationMemoryDuration(seconds)
+    return IsChoice(seconds, ns.LocationMemoryChoices)
 end
 
 function ns.GetLocationMemory()

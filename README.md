@@ -106,3 +106,13 @@ The Lua suites and TOC startup check use mocked game APIs. Test changes to frame
 We use `MAJOR.MINOR.PATCH` versioning: fixes bump patch, backward-compatible features bump minor, and breaking changes bump major. Pre-releases append `b0`, `b1`, and so on (for example, `0.1.14b3`), starting at zero for each target version. Production releases are immutable. Keep version numbers unchanged in pull requests; [Martnat8](https://github.com/Martnat8) handles releases.
 
 Detailed guidance for coding assistants is in [AGENTS.md](AGENTS.md).
+
+### CurseForge publishing
+
+Set the `CF_PROJECT_ID` GitHub Actions repository variable to the KnownPlayers CurseForge project ID. Create an author API token in [CurseForge API Tokens](https://authors.curseforge.com/#/settings/api-tokens) and add it as the `CF_API_TOKEN` GitHub Actions secret.
+
+When `CF_PROJECT_ID` is set, the tag workflow submits production releases to CurseForge after publishing to GitHub. Both services receive the same ZIP and changelog. The upload resolves the CurseForge game version for WoW Forever (`1.60.1`). Prereleases publish to GitHub only.
+
+The CurseForge job logs the submitted file ID. If it fails during the upload, check the CurseForge Files dashboard for the version before rerunning the failed job. CurseForge reviews submissions before making files available.
+
+The repository owner can also run **Validate and release addon** manually on `main` and enter a published production tag. Use this for a release whose file is still missing from CurseForge. The workflow verifies the GitHub ZIP checksum before submitting it.

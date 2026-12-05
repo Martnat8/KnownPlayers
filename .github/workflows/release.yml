@@ -6,6 +6,12 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published production tag to submit to CurseForge
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -49,7 +55,7 @@ jobs:
           check_version "$(git show "$HEAD:KnownPlayers/README.txt" | sed -n 's/^KnownPlayers \([^ ]*\) (WoW Forever, Interface 16001)$/\1/p')" README.txt
 
   changelog:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository history
@@ -65,6 +71,7 @@ jobs:
         run: bash scripts/check-changelog.sh --range "$BASE" "$HEAD"
 
   validate:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -116,6 +123,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      curseforge-artifact-id: ${{ steps.curseforge_artifact.outputs.artifact-id }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -127,6 +136,18 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           zip -r "KnownPlayers-${TAG}.zip" KnownPlayers -x '*.bak' '*.tmp' '*~'
+
+      # Tag validation reserves b for prereleases.
+      - name: Save production ZIP and changelog for CurseForge
+        if: ${{ !contains(github.ref_name, 'b') && vars.CF_PROJECT_ID != '' }}
+        uses: actions/upload-artifact@v7
+        id: curseforge_artifact
+        with:
+          name: curseforge-${{ github.ref_name }}-${{ github.run_attempt }}
+          path: |
+            KnownPlayers-${{ github.ref_name }}.zip
+            CHANGELOG.md
+          if-no-files-found: error
 
       - name: Publish GitHub release
         env:
@@ -140,3 +161,65 @@ jobs:
           fi
           # Creation fails for an existing release; never edit or replace it.
           gh release create "$TAG" "KnownPlayers-${TAG}.zip" "${args[@]}"
+
+  curseforge:
+    needs: release
+    if: >-
+      ${{ !cancelled() && (
+        (needs.release.result == 'success' && needs.release.outputs.curseforge-artifact-id != '') ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+          github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && vars.CF_PROJECT_ID != '')
+      ) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: curseforge-${{ inputs.release_tag || github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the workflow revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Download the production artifact from this run
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.release.outputs.curseforge-artifact-id }}
+          path: ${{ runner.temp }}/curseforge-release
+
+      - name: Retrieve an existing production release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Provide a production tag such as v0.5.3.' >&2
+            exit 1
+          fi
+          directory="$RUNNER_TEMP/curseforge-release"
+          asset="KnownPlayers-$TAG.zip"
+          digest=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets \
+            --jq "select(.tagName == \"$TAG\" and .isDraft == false and .isPrerelease == false) | .assets[] | select(.name == \"$asset\" and .state == \"uploaded\") | .digest")
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo 'The published production release is missing a checksummed addon ZIP.' >&2
+            exit 1
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$directory"
+          printf '%s  %s\n' "${digest#sha256:}" "$directory/$asset" | sha256sum --check --status
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --template '{{.body}}' > "$directory/CHANGELOG.md"
+
+      - name: Submit production release to CurseForge
+        env:
+          CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: node scripts/upload-curseforge.mjs "$TAG" "$RUNNER_TEMP/curseforge-release"

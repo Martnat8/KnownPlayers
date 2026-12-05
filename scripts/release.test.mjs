@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -282,4 +283,61 @@ test('workflow authorizes owner tags and uses the full changelog and beta flag',
   assert.doesNotMatch(prod, /--prerelease/);
   assert.match(dev, /--prerelease/);
   assert.doesNotMatch(publish, /--generate-notes|--clobber|release edit/);
+});
+
+test('retrieves only a published production ZIP and verifies its checksum', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'knownplayers-curseforge-retrieval-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const zip = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
+  const digest = createHash('sha256').update(zip).digest('hex');
+  const tag = 'v0.5.3';
+  const zipName = 'KnownPlayers-v0.5.3.zip';
+  const directory = join(root, 'curseforge-release');
+  writeFileSync(join(root, 'fixture.zip'), zip);
+  const gh = String.raw`
+gh() {
+  printf '%s\n' "$2" >> "$RUNNER_TEMP/requests.txt"
+  if [[ "$1" != release || "$3" != v0.5.3 || "$5" != Test/KnownPlayers ]]; then
+    return 1
+  fi
+  case "$2" in
+    view)
+      if [[ "$*" == *--template* ]]; then
+        printf '# Published notes\n\n- Synthetic release.\n'
+      else
+        [[ "$*" == *'.isDraft == false and .isPrerelease == false'* ]] || return 1
+        printf '%s\n' "$MOCK_DIGEST"
+      fi
+      ;;
+    download)
+      [[ "$7" == KnownPlayers-v0.5.3.zip ]] || return 1
+      mkdir -p "$9"
+      cp "$RUNNER_TEMP/fixture.zip" "$9/$7"
+      ;;
+    *) return 1 ;;
+  esac
+}
+`;
+  const script = gh + workflowStep('Retrieve an existing production release');
+  const env = {
+    RUNNER_TEMP: root.replaceAll('\\', '/'),
+    GITHUB_REPOSITORY: 'Test/KnownPlayers',
+    TAG: tag,
+    MOCK_DIGEST: 'sha256:' + digest,
+  };
+
+  const beta = run(root, 'bash', ['-c', script], { ...env, TAG: 'v0.5.3b20' });
+  assert.notEqual(beta.status, 0);
+  assert.match(beta.stderr, /production tag/);
+  const missing = run(root, 'bash', ['-c', script], { ...env, MOCK_DIGEST: '' });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /missing a checksummed addon ZIP/);
+  assert.equal(readFileSync(join(root, 'requests.txt'), 'utf8'), 'view\n');
+  const mismatch = run(root, 'bash', ['-c', script], { ...env, MOCK_DIGEST: 'sha256:' + '0'.repeat(64) });
+  assert.notEqual(mismatch.status, 0);
+  assert.throws(() => readFileSync(join(directory, 'CHANGELOG.md')), { code: 'ENOENT' });
+
+  ok(run(root, 'bash', ['-c', script], env));
+  assert.deepEqual(readFileSync(join(directory, zipName)), zip);
+  assert.equal(readFileSync(join(directory, 'CHANGELOG.md'), 'utf8'), '# Published notes\n\n- Synthetic release.\n');
 });

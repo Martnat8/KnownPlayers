@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.3b0] - 2026-12-06
+
 - Put Guild and Known Battle.net Alts ahead of Manually Remembered in the default Player Lists priority.
 - Default Chat Badges to opening messages on hover.
 - Explain in chat when an active nameplate filter turns off a WoW Names option.

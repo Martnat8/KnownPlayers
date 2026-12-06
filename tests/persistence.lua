@@ -419,7 +419,7 @@ ns, state = StartSession(nil, {categoryRetention = {
     tradeChat = {enabled = true, minutes = 5},
     yell = {enabled = false, hours = 6},
 }})
-assert(ns.GetCategoryRetentionSeconds("whisper") == 30 and ns.GetCategoryRetentionSeconds("generalChat") == 60)
+assert(ns.GetCategoryRetentionSeconds("whisper") == nil and ns.GetCategoryRetentionSeconds("generalChat") == 60)
 assert(ns.GetPlayerCategoryLabel("yell") == "Yells")
 assert(ns.GetCategoryRetentionSeconds("tradeChat") == 300 and ns.GetCategoryRetentionSeconds("yell") == 60)
 

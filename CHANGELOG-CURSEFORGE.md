@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Expanded the About page with feature descriptions and made its window movable.
+- Added longer timers, Forever, and custom durations for Whisper.
+
 ## [0.6.1] - 2026-12-05
 
 - Click item links in chat bubbles to inspect items.

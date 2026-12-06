@@ -149,8 +149,7 @@ local function ShowAbout(parent)
     frame:SetWidth(520)
     frame:SetPoint("CENTER", UIParent, "CENTER")
     frame:SetFrameStrata("DIALOG")
-    frame:SetClampedToScreen(true)
-    frame:EnableMouse(true)
+    ns.EnableWindowDragging(frame)
     if frame.TitleText then frame.TitleText:SetText("About KnownPlayers") end
     frame:Hide()
     ns.EnableWindowEscape(frame)
@@ -165,22 +164,51 @@ local function ShowAbout(parent)
     Label(body, "Version " .. ns.AddonVersion, 6, -8)
     Label(body, "https://github.com/Martnat8/KnownPlayers", 6, -24)
     local intro = Label(body,
-        "KnownPlayers helps you recognize familiar faces in WoW Forever. It builds a local record of your encounters and uses it to filter and color nameplates.",
+        "KnownPlayers helps you recognize familiar faces in WoW Forever and remember the NPCs you meet. " ..
+        "Open settings from the minimap button.",
         6, -48, "GameFontHighlight")
     intro:SetWidth(460)
     intro:SetJustifyH("LEFT")
     local y = -62 - intro:GetStringHeight()
     for _, section in ipairs({
-        {"Player Lists",
-            "Choose what to remember from parties, raids, trades, whispers, and other encounters. Click List to browse a category or use /kp players to search across saved players, notes, and tags."},
+        {"Player Lists & Tracking",
+            "Remember players from parties, raids, guild rosters, trades, whispers, and targeting. " ..
+            "Set retention for timed categories with Remember for. Drag categories to set nameplate color priority. " ..
+            "Choose Remember Player from a player's portrait menu to save them manually."},
+        {"All Players & Player History",
+            "Click List to browse a category. Search All Players by name, realm, reason, note, or tag. " ..
+            "Filter by class or reason and use class and race icons and status dots to scan the list. " ..
+            "Sort by name, Known for, or latest activity in All Players. " ..
+            "Open History for the last activity by category, dated encounters, and editable notes and tags. " ..
+            "Right-click a player row to whisper or invite."},
+        {"Favorites & Avoid",
+            "Star a player or NPC to keep them through inactivity and list clearing. " ..
+            "Use the skull button or Add to Avoid on a player's portrait to flag them in the Avoid list. " ..
+            "Use Undo within 30 seconds of an individual removal."},
+        {"Known Battle.net Alts",
+            "Recognize other characters of Battle.net friends when one of their characters is already known. " ..
+            "Enable Known Battle.net Alts in Player Lists. Linked History opens the record for the character you know."},
         {"NPC Lists",
-            "Right-click a creature's portrait to remember it, or use /kp npctoggle while targeting it. Under Remembered NPCs, click View List to find saved titles and locations. QuestieDB adds automatic NPC roles."},
-        {"Appearance",
-            "Set name formats, health-bar visibility, and category colors for player and NPC nameplates."},
-        {"Settings",
-            "Enable nameplate filters, choose which chat channels to track, and set how chat badges open messages. Use Map & Minimap to choose which lists appear in world-map bubbles."},
-        {"Backup & Restore",
-            "Create a restore point or export your settings, player history, and saved NPCs. Use Undo or /kp undo within 30 seconds of removing an individual entry."},
+            "Use QuestieDB to recognize service NPCs such as vendors, trainers, and flight masters. " ..
+            "Choose which categories show and drag to set their priority. Select Remember NPC from a portrait menu. " ..
+            "View List shows saved titles and locations and lets you search by name, title, " ..
+            "location, or NPC ID. Set Remember for to control retention. " ..
+            "Use Always Show, Always Hide, or Automatic on the portrait to override visibility."},
+        {"Nameplates & Appearance",
+            "Enable player and NPC filters separately in Settings. Player filtering shows nameplates for people " ..
+            "you know. The setup notice can enable the required WoW options. Control friendly and enemy nameplate " ..
+            "clicks outside combat. In Appearance, set name formats, guild names or NPC titles, health-bar modes, " ..
+            "category colors, distances, and minimum opacity. Expand Minions & Totems for separate visibility, " ..
+            "name, and health-bar controls."},
+        {"Chat Badges",
+            "Opt into General Chat, Trade Chat, or Yells and choose how long to remember each channel. " ..
+            "Show or hide badges and choose whether a click or hover opens the latest message. " ..
+            "Set how long the bubble stays open and click an item link to inspect it."},
+        {"Map & Minimap",
+            "Show recent player sightings and reported guildmate locations on the world map. " ..
+            "Choose which lists appear and how long sightings stay on the map. Hover over a zone bubble to preview " ..
+            "its roster or click to pin it. Right-click a name in the pinned roster to whisper, invite, or open history " ..
+            "when available. The minimap tooltip shows your zone, subzone, and available coordinates."},
     }) do
         Label(body, section[1], 6, y, "GameFontNormal")
         local details = Label(body, section[2], 6, y - 19, "GameFontHighlight")
@@ -191,6 +219,7 @@ local function ShowAbout(parent)
     body:SetHeight(-y)
     local function FitAbout()
         frame:SetHeight(math.min(body:GetHeight() + 46, math.max(120, UIParent:GetHeight() - 32)))
+        if scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
     end
     FitAbout()
     frame:HookScript("OnShow", FitAbout)
@@ -346,21 +375,17 @@ local function AddRetentionDropdown(row, key, x, relayout)
         return
     end
     local dropdown = Dropdown(row, x, -2, TRACKING_CONTROLS.duration)
-    local definition = ns.PlayerCategoryByKey[key]
-    local publicChat = definition and definition.publicChat
-    if key == "whisper" or publicChat then
+    if ns.IsPublicChatCategory(key) then
         SetupChoiceDropdown(dropdown, ns.ChatRetentionChoices,
             function() return ns.GetCategoryRetentionSeconds(key) end,
             function(seconds)
                 local now = time()
-                if publicChat then ns.PruneRecentChatMessages(now) end
+                ns.PruneRecentChatMessages(now)
                 local duration = ns.GetCategoryRetention(key)
                 duration.enabled, duration.days, duration.hours = true, 0, 0
                 duration.minutes, duration.seconds = math.floor(seconds / 60), seconds % 60
-                if publicChat then
-                    ns.PruneRecentChatMessages(now)
-                    ns.RefreshKnownNameplates()
-                end
+                ns.PruneRecentChatMessages(now)
+                ns.RefreshKnownNameplates()
                 dropdown:Update()
             end)
         return

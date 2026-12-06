@@ -266,9 +266,8 @@ function ns.InitializeDatabase()
     if type(KnownPlayersDB.bnetCharacters) ~= "table" then KnownPlayersDB.bnetCharacters = {} end
     for category, defaults in pairs(RETENTION_DEFAULTS) do
         local saved = KnownPlayersSettings.categoryRetention[category]
-        local definition = ns.PlayerCategoryByKey[category]
         local supported = type(saved) == "table"
-        if category == "whisper" or (definition and definition.publicChat) then
+        if ns.IsPublicChatCategory(category) then
             local seconds = supported and saved.enabled == true and SecondsForDuration(saved)
             supported = false
             for _, choice in ipairs(ns.ChatRetentionChoices) do

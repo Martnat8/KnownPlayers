@@ -406,9 +406,9 @@ local function FirstDropdown(row)
         if frame.parent == row and frame.menuSetup then return frame end
     end
 end
-for _, key in pairs(chatKeys) do
+for _, key in ipairs({"generalChat", "tradeChat", "yell"}) do
     local dropdown = assert(FirstDropdown(chatRows[key]))
-    assert(dropdown.selectionText() == (key == "whisper" and "30 seconds" or "1 minute"))
+    assert(dropdown.selectionText() == "1 minute")
     local memoryOptions = {["30 seconds"] = 30, ["1 minute"] = 60, ["2 minutes"] = 120, ["5 minutes"] = 300}
     dropdown.menuSetup(nil, {CreateRadio = function(_, label, _, select, option)
         local seconds = assert(memoryOptions[label], "Unexpected chat retention option: " .. label)
@@ -421,14 +421,43 @@ for _, key in pairs(chatKeys) do
         assert(not (frame.OnEditFocusLost and frame.parent.parent == chatRows[key]), "Chat timers have no edit fields")
     end
 end
-local whisperTimer = ns.GetCategoryRetention("whisper")
-whisperTimer.enabled = false
 ns.InitializeDatabase()
-assert(FirstDropdown(chatRows.whisper).selectionText() == "30 seconds")
 assert(FirstDropdown(chatRows.generalChat).selectionText() == "5 minutes")
+
 local targetOptions = {}
-FirstDropdown(targetRow).menuSetup(nil, {CreateRadio = function(_, label) targetOptions[label] = true end})
-assert(targetOptions["Forever"] and targetOptions["Custom..."] and targetOptions["1 hour"])
+FirstDropdown(targetRow).menuSetup(nil, {CreateRadio = function(_, label) targetOptions[#targetOptions + 1] = label end})
+local whisperDropdown = assert(FirstDropdown(chatRows.whisper))
+local whisperOptions, selectWhisper = {}, {}
+whisperDropdown.menuSetup(nil, {CreateRadio = function(_, label, _, select, option)
+    whisperOptions[#whisperOptions + 1] = label
+    selectWhisper[label] = function() select(option) end
+end})
+assert(table.concat(whisperOptions, ",") == table.concat(targetOptions, ","), "Whisper and Target need the same retention menu")
+assert(selectWhisper["1 hour"])
+assert(whisperDropdown.selectionText() == "30 seconds")
+selectWhisper["2 minutes"]()
+ns.InitializeDatabase()
+assert(ns.GetCategoryRetentionSeconds("whisper") == 120 and whisperDropdown.selectionText() == "2 minutes")
+selectWhisper["6 hours"]()
+ns.InitializeDatabase()
+assert(ns.GetCategoryRetentionSeconds("whisper") == 21600 and whisperDropdown.selectionText() == "6 hours")
+selectWhisper["Custom..."]()
+local whisperMinutes
+for _, label in ipairs(fontStrings) do
+    local field = label.parent
+    if label:GetText() == "m" and field.OnEditFocusLost and field.parent.parent == chatRows.whisper then
+        whisperMinutes = field
+    end
+end
+assert(whisperMinutes and whisperMinutes.parent:IsShown())
+whisperMinutes:SetText("15")
+whisperMinutes:OnEditFocusLost()
+ns.InitializeDatabase()
+assert(ns.GetCategoryRetentionSeconds("whisper") == 22500 and whisperDropdown.selectionText() == "Custom...")
+selectWhisper.Forever()
+ns.InitializeDatabase()
+assert(ns.GetCategoryRetentionSeconds("whisper") == nil and whisperDropdown.selectionText() == "Forever")
+selectWhisper["30 seconds"]()
 
 local order = KnownPlayersSettings.nameplateColorOrder
 assert(table.concat(order, ",", 1, 3) == "yell,tradeChat,generalChat")
@@ -959,13 +988,24 @@ do
     assert(aboutButton and aboutButton.parent == homePage)
     aboutButton:OnClick()
     local about = assert(homePage.aboutWindow)
+    assert(about.dragButton == "LeftButton")
+    local moving
+    function about:StartMoving() moving = true end
+    function about:StopMovingOrSizing() moving = false end
+    about:OnDragStart()
+    assert(moving, "The About window should start moving when dragged")
+    about:OnDragStop()
+    assert(moving == false, "The About window should stop moving when released")
     local versionLabel, repositoryLabel, summary, npcHelp
     for _, label in ipairs(fontStrings) do
         if label.parent.parent and label.parent.parent.parent == about then
-            if label:GetText() == "Version " .. ns.AddonVersion then versionLabel = label end
-            if label:GetText() == "https://github.com/Martnat8/KnownPlayers" then repositoryLabel = label end
-            if (label:GetText() or ""):find("familiar faces in WoW Forever", 1, true) then summary = label end
-            if (label:GetText() or ""):find("saved titles and locations", 1, true) then npcHelp = label end
+            local text = label:GetText() or ""
+            assert(text ~= "Backup & Restore" and text ~= "Privacy & Commands")
+            assert(not text:find("/kp", 1, true), "About should omit slash commands")
+            if text == "Version " .. ns.AddonVersion then versionLabel = label end
+            if text == "https://github.com/Martnat8/KnownPlayers" then repositoryLabel = label end
+            if text:find("familiar faces in WoW Forever", 1, true) then summary = label end
+            if text:find("saved titles and locations", 1, true) then npcHelp = label end
         end
     end
     assert(versionLabel and repositoryLabel, "About should show the version and repository")

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Expand About KnownPlayers into an in-game guide to tracking, lists, nameplates, chat badges, and maps.
+- Let players drag the About KnownPlayers window.
+- Give Whisper the full Player Lists retention menu, including longer presets, Forever, and custom durations.
+
 ## [0.6.1] - 2026-12-05
 
 - Keep item links clickable in chat badge bubbles and preserve their item-quality colors.

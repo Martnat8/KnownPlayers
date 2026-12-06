@@ -43,7 +43,11 @@ KnownPlayersDB.npcs["42"] = {
 KnownPlayersDB.npcOverrides["42"] = {name = "Example Vendor", mode = "show", firstSeen = NOW}
 KnownPlayersDB.bnetCharacters["Example#0000"] = {[key] = {name = "Synthetic-Friend", realm = "CAMWOW1", guid = guid}}
 KnownPlayersSettings.showMinimapButton = false
-KnownPlayersSettings.nameplatesClickable = false
+KnownPlayersSettings.friendlyNameplatesClickable = false
+KnownPlayersSettings.hostileCreatureNameMode = "hide"
+KnownPlayersSettings.hostileCreatureHealthBarMode = "combat"
+KnownPlayersSettings.hostileCreatureColorMode = "custom"
+KnownPlayersSettings.hostileCreatureNameColor = {0.8, 0.5, 0.2}
 KnownPlayersSettings.nameplateClickInsetsBackup = {[0] = {original = {1, 2, 3, 4}, applied = {1000, 1000, 1000, 1000}}}
 KnownPlayersSettings.nameplateFilterMethod = "alpha"
 KnownPlayersSettings.playerNameplateFilterMethod = "alpha"
@@ -63,8 +67,13 @@ assert(manual.sections.players.records[key].encounterLastLogged.manual == NOW - 
 
 local settingsOnly = assert(ns.ReadBackup(assert(ns.ExportBackup({settings = true}))))
 assert(settingsOnly.sections.settings.showMinimapButton == false)
-assert(settingsOnly.sections.settings.nameplatesClickable == false)
-assert(settingsOnly.sections.settings.showChatBadges and settingsOnly.sections.settings.chatBadgeMessageMode == "click"
+assert(settingsOnly.sections.settings.friendlyNameplatesClickable == false
+    and settingsOnly.sections.settings.enemyNameplatesClickable == true)
+assert(settingsOnly.sections.settings.hostileCreatureNameMode == "hide"
+    and settingsOnly.sections.settings.hostileCreatureHealthBarMode == "combat"
+    and settingsOnly.sections.settings.hostileCreatureColorMode == "custom"
+    and settingsOnly.sections.settings.hostileCreatureNameColor[1] == 0.8)
+assert(settingsOnly.sections.settings.showChatBadges and settingsOnly.sections.settings.chatBadgeMessageMode == "hover"
     and settingsOnly.sections.settings.chatBubbleSeconds == 5)
 assert(settingsOnly.sections.settings.minionHealthBarMode == "combat"
     and settingsOnly.sections.settings.totemHealthBarMode == "never")
@@ -104,16 +113,23 @@ assert(ns.GetRestorePoint("manual") == manual)
 C_EncodingUtil = oldCodec
 
 -- Settings reset and the real clear-list action create automatic checkpoints.
+KnownPlayersSettings.chatBadgeMessageMode = "click"
 StaticPopupDialogs.KNOWNPLAYERS_RESET_SETTINGS.OnAccept()
 assert(KnownPlayersSettings.showMinimapButton == true and KnownPlayersDB.players[key] == record)
-assert(KnownPlayersSettings.nameplatesClickable == true and KnownPlayersSettings.nameplateClickInsetsBackup)
+assert(KnownPlayersSettings.friendlyNameplatesClickable and KnownPlayersSettings.enemyNameplatesClickable
+    and KnownPlayersSettings.nameplateClickInsetsBackup)
+assert(KnownPlayersSettings.hostileCreatureNameMode == "default" and KnownPlayersSettings.hostileCreatureColorMode == "default")
+assert(KnownPlayersSettings.chatBadgeMessageMode == "hover")
 assert(KnownPlayersSettings.minionHealthBarMode == "default" and KnownPlayersSettings.totemHealthBarMode == "default")
 assert(KnownPlayersSettings.showMinionName and KnownPlayersSettings.showTotemName)
 assert(ns.GetRestorePoint("automatic").sections.settings.showMinimapButton == false)
 assert(not ns.GetRestorePoint("automatic").sections.players and not ns.GetRestorePoint("automatic").sections.npcs)
 assert(ns.ApplyBackup(ns.GetRestorePoint("automatic"), {settings = true}, "replace", true))
 assert(KnownPlayersSettings.showMinimapButton == false and KnownPlayersSettings.overheadNameCVarsBackup)
-assert(KnownPlayersSettings.nameplatesClickable == false and KnownPlayersSettings.nameplateClickInsetsBackup)
+assert(not KnownPlayersSettings.friendlyNameplatesClickable and KnownPlayersSettings.enemyNameplatesClickable
+    and KnownPlayersSettings.nameplateClickInsetsBackup)
+assert(KnownPlayersSettings.hostileCreatureNameMode == "hide" and KnownPlayersSettings.hostileCreatureNameColor[1] == 0.8)
+assert(KnownPlayersSettings.chatBadgeMessageMode == "click")
 assert(KnownPlayersSettings.minionHealthBarMode == "combat" and KnownPlayersSettings.totemHealthBarMode == "never")
 assert(KnownPlayersSettings.showMinionName == true and KnownPlayersSettings.showTotemName == false)
 local favoriteOnly = ns.RememberPlayer("Pinned-Example-CAMWOW1", "manual", NOW)
@@ -484,7 +500,9 @@ assert(KnownPlayersSettings.showGuildLocationWorldMap and KnownPlayersSettings.m
 assert(KnownPlayersSettings.mapSightingSeconds == 300)
 assert(KnownPlayersSettings.minionHealthBarMode == "never" and KnownPlayersSettings.totemHealthBarMode == "always")
 olderSettings.sections.settings.chatBadgesClickable = false
+olderSettings.sections.settings.nameplatesClickable = false
 assert(ns.ApplyBackup(olderSettings, {settings = true}, "merge", false))
+assert(not KnownPlayersSettings.friendlyNameplatesClickable and not KnownPlayersSettings.enemyNameplatesClickable)
 assert(KnownPlayersSettings.chatBadgeMessageMode == "off" and not KnownPlayersSettings.showChatBadges
     and KnownPlayersSettings.chatBubbleSeconds == 10 and KnownPlayersSettings.chatBadgesClickable == nil)
 assert(KnownPlayersSettings.showMinionName == false and KnownPlayersSettings.showTotemName == true)

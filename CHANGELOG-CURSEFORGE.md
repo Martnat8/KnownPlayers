@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Moved Guild and Known Battle.net Alts above Manually Remembered in the default Player Lists order.
+- Chat badges open messages on hover by default.
+- Added a chat notice when nameplate filtering turns off a WoW Names option.
+- Added optional Enemy Players tracking and a Rivals list.
+- Added appearance controls for hostile creatures.
+- Added separate click-through settings for friendly and enemy nameplates.
+- Aligned hostile creature names with level badges and quest icons, above the cast bar when health bars are hidden.
+
 ## [0.6.2] - 2026-12-06
 
 - Expanded the About page with feature descriptions and made its window movable.

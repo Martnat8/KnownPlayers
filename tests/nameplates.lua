@@ -666,6 +666,46 @@ for _, config in ipairs({
     Event("PLAYER_REGEN_ENABLED")
     assert(cvars[first] == "0" and cvars[second] == "1" and not KnownPlayersSettings[backupKey])
 end
+
+-- Warn only when a WoW Names option is turned back off by an active filter.
+do
+    local originalCVars, originalPrint = C_CVar, print
+    local values = {UnitNameEnemyPlayerName = "1", UnitNameEnemyMinionName = "0", UnitNameNPC = "0"}
+    local messages = {}
+    print = function(message) messages[#messages + 1] = message end
+    C_CVar = {
+        GetCVar = function(name) return values[name] end,
+        SetCVar = function(name, value)
+            values[name] = value
+            Event("CVAR_UPDATE", name)
+            return true
+        end,
+    }
+
+    KnownPlayersSettings.knownOnlyNameplates = true
+    ns.SyncNativeOverheadNames()
+    assert(values.UnitNameEnemyPlayerName == "0" and #messages == 0)
+    C_CVar.SetCVar("UnitNameEnemyPlayerName", "1")
+    assert(values.UnitNameEnemyPlayerName == "0" and #messages == 1)
+    assert(messages[1]:find("Filter player nameplates", 1, true))
+    C_CVar.SetCVar("UnitNameEnemyMinionName", "1")
+    assert(values.UnitNameEnemyMinionName == "0" and #messages == 2)
+
+    KnownPlayersSettings.filterNPCNameplates = true
+    ns.SyncNPCNameplateCVars()
+    C_CVar.SetCVar("UnitNameNPC", "1")
+    assert(values.UnitNameNPC == "0" and #messages == 3)
+    assert(messages[3]:find("Filter NPC nameplates", 1, true))
+
+    KnownPlayersSettings.knownOnlyNameplates = false
+    KnownPlayersSettings.filterNPCNameplates = false
+    ns.SyncNativeOverheadNames()
+    ns.SyncNPCNameplateCVars()
+    C_CVar.SetCVar("UnitNameEnemyMinionName", "1")
+    assert(values.UnitNameEnemyMinionName == "1" and #messages == 3)
+    C_CVar, print = originalCVars, originalPrint
+end
+
 -- A selected NPC can get a new frame after the camera event, before it is listed.
 do
     local originalUnitIsUnit = UnitIsUnit
@@ -968,7 +1008,7 @@ do
         if guid == speaker.guid then return record end
     end
     KnownPlayersSettings.knownOnlyNameplates = false
-    KnownPlayersSettings.nameplatesClickable = false
+    KnownPlayersSettings.friendlyNameplatesClickable = false
     KnownPlayersSettings.chatBadgeMessageMode = "click"
     KnownPlayersSettings.trackGeneralChat, KnownPlayersSettings.trackTradeChat, KnownPlayersSettings.trackYells = true, true, true
     ns.RefreshKnownNameplates()
@@ -1031,7 +1071,7 @@ do
     assert(general.relativePoint == "LEFT" and trade.relativePoint == "RIGHT")
 
     KnownPlayersSettings.trackGeneralChat = true
-    KnownPlayersSettings.nameplatesClickable = true
+    KnownPlayersSettings.friendlyNameplatesClickable = true
     KnownPlayersSettings.chatBadgeMessageMode = "off"
     ns.RefreshKnownNameplates()
     assert(general.shown and not general.mouseEnabled)
@@ -1039,7 +1079,7 @@ do
     assert(not bubble.shown)
     KnownPlayersSettings.chatBadgeMessageMode = "hover"
     KnownPlayersSettings.chatBubbleSeconds = 10
-    KnownPlayersSettings.nameplatesClickable = false
+    KnownPlayersSettings.friendlyNameplatesClickable = false
     ns.RefreshKnownNameplates()
     assert(not general.mouseEnabled and general.motionEnabled)
     general:OnClick()
@@ -1093,6 +1133,107 @@ do
     SetItemRef = originalSetItemRef
 end
 
+-- Hostile creature settings change native regions without hiding the cast bar.
+do
+    local originalReaction, originalEnemy = UnitReaction, UnitIsEnemy
+    local originalCategory, originalColor = ns.GetNameplateCategory, ns.GetNameplateCategoryColor
+    local originalAddOns = C_AddOns
+    local mobPlate, neutralPlate, enemyPlate = Plate(), Plate(), Plate()
+    local mobFrame, neutralFrame, enemyFrame = UnitFrame(), UnitFrame(), UnitFrame()
+    mobFrame.CastBarsContainer, mobFrame.castBar = Label(), Label()
+    mobFrame.castBar:SetPoint("TOPLEFT", mobFrame.CastBarsContainer, "TOPLEFT", 0, 0)
+    mobFrame.castBar.Text = Label()
+    mobFrame.castBar.Text:SetPoint("TOP", mobFrame.castBar, "BOTTOM", 0, 0)
+    local function AnchoredIcon(parent, point, relative, relativePoint, x, y)
+        local icon = Label()
+        function icon:GetParent() return parent end
+        function icon:GetNumPoints() return 1 end
+        icon:SetPoint(point, relative, relativePoint, x, y)
+        return icon
+    end
+    function mobFrame.name:GetCenter() error("screen coordinates are unavailable") end
+    local level = AnchoredIcon(mobFrame, "CENTER", mobFrame.healthBar, "RIGHT", -11, 0)
+    local difficulty = AnchoredIcon(mobFrame, "LEFT", mobFrame.healthBar, "RIGHT", 2, 3)
+    local quest = AnchoredIcon(mobPlate, "LEFT", mobPlate, "LEFT", 8, -4)
+    local unrelated = AnchoredIcon(mobPlate, "LEFT", mobPlate, "LEFT", 8, -9)
+    quest.Icon, quest.lastIcon, quest.engineScale = Label(), "QuestieLoot", 0.75
+    mobFrame.LevelFrame, mobFrame.PlayerLevelDiffFrame = level, difficulty
+    function difficulty:GetNumPoints() return 2 end
+    function mobPlate:GetChildren() return unrelated, quest end
+    C_AddOns = {IsAddOnLoaded = function(name) return name == "Questie" end}
+    Bind(mobPlate, mobFrame, "nameplateHostile", {name = "Synthetic Wolf", npc = true, reaction = 2})
+    Bind(neutralPlate, neutralFrame, "nameplateNeutral", {name = "Synthetic Elk", npc = true, reaction = 4})
+    Bind(enemyPlate, enemyFrame, "nameplateEnemy", {name = "Enemy Player", player = true, reaction = 2,
+        guid = "Player-Synthetic-Enemy"})
+    UnitReaction = function(unit) return units[unit] and units[unit].reaction end
+    UnitIsEnemy = function(_, unit) return units[unit] and units[unit].reaction == 2 end
+    local enemyCategory
+    ns.GetNameplateCategory = function(_, guid, enemyOnly)
+        if guid == "Player-Synthetic-Enemy" and enemyOnly then return enemyCategory end
+    end
+    ns.GetNameplateCategoryColor = function() return {1, 0.5, 0.2} end
+    plates = {mobPlate, neutralPlate, enemyPlate}
+
+    local settings = KnownPlayersSettings
+    settings.knownOnlyNameplates = true
+    settings.hostileCreatureNameMode, settings.hostileCreatureHealthBarMode = "default", "default"
+    ns.RefreshKnownNameplates()
+    assert(enemyPlate:IsShown() and enemyFrame:GetAlpha() == 1 and enemyFrame.name.color[1] == 0.3)
+    assert(mobFrame.name:IsShown() and mobFrame.healthBar:IsShown())
+    assert(level.y == 0 and difficulty.y == 3 and quest.y == -4)
+    enemyCategory = "rival"
+    ns.RefreshKnownNameplates()
+    assert(enemyPlate:IsShown() and enemyFrame.name.color[1] == 1)
+    settings.knownOnlyNameplates = false
+    ns.RefreshKnownNameplates()
+    assert(enemyFrame.name.color[1] == 1)
+
+    settings.hostileCreatureNameMode, settings.hostileCreatureHealthBarMode = "hide", "combat"
+    settings.hostileCreatureColorMode, settings.hostileCreatureNameColor = "custom", {0.9, 0.5, 0.1}
+    ns.RefreshKnownNameplates()
+    assert(not mobFrame.name:IsShown() and not mobFrame.healthBar:IsShown() and mobFrame.castBar:IsShown())
+    assert(mobFrame.name.color[1] == 0.9 and neutralFrame.name:IsShown() and neutralFrame.healthBar:IsShown())
+    assert(level.y == 0 and difficulty.y == 3 and quest.y == -4, "a hidden name has no icon alignment")
+    settings.hostileCreatureNameMode = "show"
+    ns.RefreshKnownNameplates()
+    local compactName = assert(mobPlate.labels[1])
+    assert(compactName:IsShown() and compactName.anchor == mobFrame.healthBar and compactName.y == 0)
+    assert(mobFrame.name:GetAlpha() == 0 and level.y == 0 and difficulty.y == 3)
+    assert(quest.anchor == mobFrame.healthBar and quest.y == 0 and quest.x == 8 and unrelated.y == -9)
+    assert(mobFrame.castBar:IsShown() and mobFrame.castBar.anchor == mobFrame.CastBarsContainer)
+    assert(mobFrame.castBar.Text:IsShown() and mobFrame.castBar.Text.anchor == mobFrame.castBar)
+    combat = true
+    Event("PLAYER_REGEN_DISABLED")
+    assert(mobFrame.healthBar:IsShown() and mobFrame.name:IsShown())
+    assert(not compactName:IsShown() and mobFrame.name:GetAlpha() == 1)
+    assert(level.y == 0 and difficulty.y == 3 and quest.anchor == mobPlate and quest.y == -4)
+    combat = false
+    Event("PLAYER_REGEN_ENABLED")
+    assert(not mobFrame.healthBar:IsShown())
+    quest:SetPoint("LEFT", mobPlate, "LEFT", 5, -7)
+    ns.RefreshKnownNameplates()
+    assert(quest.anchor == mobFrame.healthBar and quest.y == 0 and quest.x == 5,
+        "align a Questie icon after its profile moves it")
+    Event("NAME_PLATE_UNIT_REMOVED", "nameplateHostile")
+    assert(mobFrame.healthBar:IsShown() and mobFrame.name:IsShown() and mobFrame.name.color[1] == 0.3)
+    assert(level.y == 0 and difficulty.y == 3 and quest.anchor == mobPlate and quest.x == 5 and quest.y == -7)
+
+    mobFrame.healthBar:Hide()
+    mobFrame.name:Hide()
+    settings.hostileCreatureNameMode, settings.hostileCreatureHealthBarMode = "show", "always"
+    ns.RefreshKnownNameplates()
+    assert(mobFrame.healthBar:IsShown() and mobFrame.name:IsShown())
+    settings.hostileCreatureNameMode, settings.hostileCreatureHealthBarMode = "default", "default"
+    settings.hostileCreatureColorMode = "default"
+    ns.RefreshKnownNameplates()
+    assert(not mobFrame.healthBar:IsShown() and not mobFrame.name:IsShown())
+    plates = {}
+    ns.RefreshKnownNameplates()
+    UnitReaction, UnitIsEnemy = originalReaction, originalEnemy
+    ns.GetNameplateCategory, ns.GetNameplateCategoryColor = originalCategory, originalColor
+    C_AddOns = originalAddOns
+end
+
 -- Accept the client's float round-trip while rolling back significant changes.
 do
     Enum = {NamePlateType = {Friendly = 0, Enemy = 1}}
@@ -1109,28 +1250,33 @@ do
         hitTestInsets[plateType] = insets
         writes = writes + 1
     end
-    KnownPlayersSettings.nameplatesClickable = true
-    assert(not ns.SetNameplatesClickable(false) and KnownPlayersSettings.nameplatesClickable)
+    KnownPlayersSettings.friendlyNameplatesClickable, KnownPlayersSettings.enemyNameplatesClickable = true, true
+    assert(not ns.SetNameplatesClickable("enemy", false) and KnownPlayersSettings.enemyNameplatesClickable)
     assert(hitTestInsets[0][1] == 1 and hitTestInsets[1][1] == 5 and not KnownPlayersSettings.nameplateClickInsetsBackup)
 
     clampEnemy, combat = false, true
     local beforeCombat = writes
-    assert(not ns.SetNameplatesClickable(false) and writes == beforeCombat and KnownPlayersSettings.nameplatesClickable)
+    assert(not ns.SetNameplatesClickable("friendly", false) and writes == beforeCombat
+        and KnownPlayersSettings.friendlyNameplatesClickable)
     combat = false
-    assert(ns.SetNameplatesClickable(false))
-    assert(not KnownPlayersSettings.nameplatesClickable)
+    assert(ns.SetNameplatesClickable("friendly", false))
+    assert(not KnownPlayersSettings.friendlyNameplatesClickable and KnownPlayersSettings.enemyNameplatesClickable)
+    assert(hitTestInsets[0][1] == roundedInset and hitTestInsets[1][4] == 8)
+    assert(ns.SetNameplatesClickable("enemy", false))
     assert(hitTestInsets[0][1] == roundedInset and hitTestInsets[1][4] == roundedInset)
     hitTestInsets[0] = {11, 12, 13, 14}
-    assert(ns.SetNameplatesClickable(true))
+    assert(ns.SetNameplatesClickable("friendly", true) and hitTestInsets[1][4] == roundedInset)
+    assert(ns.SetNameplatesClickable("enemy", true))
     assert(hitTestInsets[0][1] == 11 and hitTestInsets[1][4] == 8, "preserve an externally changed hit area")
 
     plates = {}
-    KnownPlayersSettings.nameplatesClickable = false
+    KnownPlayersSettings.friendlyNameplatesClickable, KnownPlayersSettings.enemyNameplatesClickable = false, false
     Event("PLAYER_ENTERING_WORLD")
     assert(hitTestInsets[0][1] > 100 and hitTestInsets[1][4] > 100)
     Event("PLAYER_LOGOUT")
     assert(hitTestInsets[0][1] == 11 and hitTestInsets[1][4] == 8)
-    assert(not KnownPlayersSettings.nameplatesClickable and not KnownPlayersSettings.nameplateClickInsetsBackup)
+    assert(not KnownPlayersSettings.friendlyNameplatesClickable and not KnownPlayersSettings.enemyNameplatesClickable
+        and not KnownPlayersSettings.nameplateClickInsetsBackup)
 end
 
 print("Nameplate lifecycle, frame hiding, scaling, click areas, and settings restoration checks passed.")

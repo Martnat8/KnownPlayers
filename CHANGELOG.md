@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Put Guild and Known Battle.net Alts ahead of Manually Remembered in the default Player Lists priority.
+- Default Chat Badges to opening messages on hover.
+- Explain in chat when an active nameplate filter turns off a WoW Names option.
+- Track targeted enemy players on request and save Rivals from player portraits, with separate history and name colors.
+- Add Hostile Creatures name, health bar, and name color controls in Appearance.
+- Split nameplate clicks into independent Friendly and Enemy settings and migrate existing click preferences.
+- Move hostile creature names to the level badge and quest icon row while health bars are hidden, just above the cast bar.
+
 ## [0.6.2] - 2026-12-06
 
 - Expand About KnownPlayers into an in-game guide to tracking, lists, nameplates, chat badges, and maps.

@@ -149,7 +149,9 @@ end
 function ns.GetMapLocationCategoryOrder()
     local order = {}
     for _, category in ipairs(KnownPlayersSettings.nameplateColorOrder or {"guild"}) do
-        if not ns.IsPublicChatCategory(category) then order[#order + 1] = category end
+        if category ~= "enemy" and category ~= "rival" and not ns.IsPublicChatCategory(category) then
+            order[#order + 1] = category
+        end
     end
     return order
 end

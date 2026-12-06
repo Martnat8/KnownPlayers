@@ -1,6 +1,6 @@
 local addonName, ns = ...
 
-local DEFAULT_ORDER = {"yell", "tradeChat", "generalChat", "avoid", "manual", "guild", "associated",
+local DEFAULT_ORDER = {"yell", "tradeChat", "generalChat", "avoid", "rival", "enemy", "guild", "associated", "manual",
     "raid", "party", "trade", "whisper", "target"}
 local DEFAULT_COLORS = {
     trade = {1.0, 0.82, 0.40}, guild = {0.40, 0.85, 0.55},
@@ -9,6 +9,7 @@ local DEFAULT_COLORS = {
     target = {1.0, 1.0, 1.0},
     manual = {1.0, 0.38, 0.65},
     avoid = {1.0, 0.20, 0.20},
+    rival = {1.0, 0.40, 0.76}, enemy = {1.0, 0.52, 0.22},
     generalChat = {0.68, 0.84, 1.0}, yell = {1.0, 0.69, 0.21},
     tradeChat = {0.71, 1.0, 0.53},
 }
@@ -136,15 +137,19 @@ end
 
 -- Return first enabled interaction in the user-specified priority order.
 -- Alts inherit recognition, not an invented direct interaction history.
-function ns.GetNameplateCategory(name, guid)
+function ns.GetNameplateCategory(name, guid, enemyOnly)
     if not KnownPlayersDB or not KnownPlayersSettings then return nil end
     local record = DirectRecord(name, guid)
-    local associated = IsAssociatedAlt(name, guid)
+    local associated = not enemyOnly and IsAssociatedAlt(name, guid)
+    local rival = ns.PlayerHasCategory(record, "rival") and ns.CategoryTrackingEnabled("rival")
     for _, category in ipairs(KnownPlayersSettings.nameplateColorOrder or DEFAULT_ORDER) do
         if category == "associated" then
             if associated then return category end
-        elseif ns.PlayerHasCategory(record, category) and ns.CategoryTrackingEnabled(category) then
-            return category
+        elseif not enemyOnly or category == "rival" or category == "enemy"
+            or (category == "avoid" and KnownPlayersSettings.knownOnlyNameplates) then
+            if ns.PlayerHasCategory(record, category) and ns.CategoryTrackingEnabled(category) then
+                return category == "enemy" and rival and "rival" or category
+            end
         end
     end
     return nil

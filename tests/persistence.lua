@@ -528,6 +528,38 @@ KnownPlayersSettings.trackTargets = true
 state:Fire("PLAYER_TARGET_CHANGED")
 assert(targetRefreshes == 2 and ns.PlayerHasCategory(ns.GetPlayer(target), "target"))
 
+-- Enemy Players is opt-in, and portrait Rivals outlive the automatic timer.
+do
+    ns, state = StartSession(nil, {trackTargets = false})
+    local enemyGUID, hostile = "Player-Enemy-1", true
+    local originalIsEnemy, originalGUID = UnitIsEnemy, UnitGUID
+    UnitIsEnemy = function(_, unit) return unit == "target" and hostile end
+    UnitGUID = function(unit) return unit == "target" and enemyGUID or "Player-Test-Self" end
+    assert(not KnownPlayersSettings.trackEnemyPlayers and ns.GetCategoryRetentionSeconds("enemy") == 86400)
+    state:Fire("PLAYER_TARGET_CHANGED")
+    assert(not ns.FindDirectRecord(nil, enemyGUID))
+
+    KnownPlayersSettings.trackEnemyPlayers = true
+    hostile = false
+    state:Fire("PLAYER_TARGET_CHANGED")
+    assert(not ns.FindDirectRecord(nil, enemyGUID))
+    hostile = true
+    state:Fire("PLAYER_TARGET_CHANGED")
+    local record = assert(ns.FindDirectRecord(nil, enemyGUID))
+    assert(ns.PlayerHasCategory(record, "enemy") and not ns.PlayerHasCategory(record, "target"))
+    assert(ns.GetNameplateCategory(nil, enemyGUID, true) == "enemy")
+
+    OpenTargetMenu()
+    assert(buttons["Add to Rivals"])()
+    assert(ns.PlayerHasCategory(record, "rival") and ns.GetNameplateCategory(nil, enemyGUID, true) == "rival")
+    assert(ns.PruneExpiredPlayers(NOW + 86400) == 1)
+    assert(not ns.PlayerHasCategory(record, "enemy") and ns.PlayerHasCategory(record, "rival"))
+    OpenTargetMenu()
+    assert(buttons["Remove from Rivals"])()
+    assert(not ns.FindDirectRecord(nil, enemyGUID))
+    UnitIsEnemy, UnitGUID = originalIsEnemy, originalGUID
+end
+
 -- Forever unit APIs report first name and surname separately. The roster and
 -- whisper events report full names, so they should update the same records.
 ns, state = StartSession(nil, {trackTargets = true, trackWhispers = true, trackGuild = true})

@@ -17,8 +17,9 @@ SETTINGS
   Current party and raid members are excluded. Right-click a player in a
   pinned roster to whisper or invite them, or open their saved Player History
   when available.
-  Use Clickable nameplates outside combat to control clicks on friendly and
-  enemy nameplates. Select it again to restore the previous click areas.
+  Use Clickable Nameplates outside combat to control clicks on friendly and
+  enemy nameplates. Choose WoW default to restore the original click area
+  for each group.
   Filtered nameplates are hidden. A plate can stay visible if WoW does not
   let KnownPlayers hide it safely.
   The setup notice lists WoW settings that are off, including
@@ -44,6 +45,9 @@ SETTINGS
   Add players manually through the portrait right-click menu or /kp remember
   while targeting another player. Same-realm space/hyphen duplicates are merged on load
   when GUIDs do not conflict; category histories and timestamps are retained.
+  Enable Enemy Players to remember hostile players you target. Use Add to
+  Rivals in a hostile player's portrait menu to keep their record until you
+  remove it. Rivals and Enemy Players have their own name colors.
   Use /kp players to search All Players by name, realm, reason, personal
   note, or tag. A player matches when they have any selected reason.
   Click the star in a list or in Player History to keep a player through
@@ -67,8 +71,8 @@ SETTINGS
   in the list or portrait menu to keep it from expiring.
 - Appearance: compare player and NPC name and health-bar settings in
   Names & Health. Adjust nameplate distances and minimum opacity under
-  Distance & Opacity. Expand Minions & Totems inside Names & Health for
-  summon controls.
+  Distance & Opacity. Expand Minions & Totems for summon controls or Hostile
+  Creatures to set their name visibility, name color, and health-bar mode.
   Player and NPC color swatches are below Distance & Opacity.
 
 Use Undo in the lists or /kp undo within 30 seconds of the last individual
@@ -97,7 +101,8 @@ either tab if you need to see the full text.
 RETENTION
 On a fresh install or Reset Settings, Avoid, Manually Remembered, Raid, Party,
 and Trade are set to Forever. Whisper defaults to 30 seconds and Target to
-six hours. General Chat, Trade Chat, and Yells are off by default. When enabled,
+six hours. Enemy Players is off by default and has a one-day timer when enabled.
+Rivals have no timer. General Chat, Trade Chat, and Yells are off by default. When enabled,
 they default to one minute and take color priority in the order Yells, Trade Chat,
 General Chat, then Avoid. Guild membership and linked alts follow their underlying
 guild or Battle.net relationship.

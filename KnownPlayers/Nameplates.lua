@@ -12,6 +12,8 @@ local activeNameLabels = {}
 local originalNameColors = setmetatable({}, { __mode = "k" })
 local originalVertexColors = setmetatable({}, { __mode = "k" })
 local originalNativeNameAlpha = setmetatable({}, { __mode = "k" })
+local hostileRegions = setmetatable({}, { __mode = "k" })
+local hostileObjectiveAnchors = setmetatable({}, { __mode = "k" })
 local elapsed = 0
 local plateRetryStep, plateRetryElapsed
 local selectedPlateWait = 0
@@ -566,16 +568,21 @@ local function GetNameSubtitle(unit, isNPC)
     end
 end
 
+local function GetNativeHealthBar(frame)
+    local container = frame.HealthBarsContainer
+    return container and container.healthBar or frame.healthBar or frame.HealthBar or container
+end
+
 local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, mode, displayColor, fadeOnCombatEnd, chat)
     if not frame.name then return false end
-    local isNPC, isMinion = kind == "npc", kind == "minion"
+    local isNPC, isMinion, isHostile = kind == "npc", kind == "minion", kind == "hostile"
     local firstName, subtitle
-    if isNPC or (not isMinion and KnownPlayersSettings.knownOnlyNameplates) then
+    if isNPC or (kind == "player" and KnownPlayersSettings.knownOnlyNameplates) then
         firstName = isNPC and KnownPlayersSettings.npcNameDisplayMode == "first"
             or not isNPC and KnownPlayersSettings.nameDisplayMode == "first"
         subtitle = GetNameSubtitle(unit, isNPC)
     end
-    if keepHealthBar and not firstName and not subtitle and not chat then return false end
+    if keepHealthBar and not isHostile and not firstName and not subtitle and not chat then return false end
 
     -- Blizzard's original label can contain more of the character's
     -- display name than UnitName() on Forever. Read it before fading the frame.
@@ -623,9 +630,10 @@ local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, mode, displ
     local label = labels.name
     MirrorNativeNameFont(label, frame.name)
     label:SetText(name)
-    if (isNPC or isMinion) and not displayColor and type(frame.name.GetTextColor) == "function" then
+    if (isNPC or isMinion or isHostile) and not displayColor and type(frame.name.GetTextColor) == "function" then
         local ok, r, g, b = pcall(frame.name.GetTextColor, frame.name)
-        if ok and type(r) == "number" then displayColor = {r, g, b} end
+        if ok and ns.IsAccessibleValue(r) and ns.IsAccessibleValue(g) and ns.IsAccessibleValue(b)
+            and type(r) == "number" and type(g) == "number" and type(b) == "number" then displayColor = {r, g, b} end
     end
     displayColor = displayColor or {1, 1, 1}
     label:SetTextColor(displayColor[1], displayColor[2], displayColor[3], 1)
@@ -633,7 +641,15 @@ local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, mode, displ
     labels.hasSubtitle = subtitle ~= nil
     label:ClearAllPoints()
     labels.npcNameDrop = isNPC and not keepHealthBar and GetNPCNameDrop(frame) or nil
-    if not (subtitle and keepHealthBar) then
+    if isHostile then
+        -- The native level badge spans both edges of this row. Use that
+        -- row for the name and leave the bar below it and its art attached.
+        local bar = GetNativeHealthBar(frame)
+        local level = frame.LevelFrame
+        local inset = not IsProtected(level) and ReadAppearanceValue(level.IsShown, level) == true and 15 or 3
+        if IsProtected(bar) or not pcall(label.SetPoint, label, "LEFT", bar, "LEFT", 3, 0)
+            or not pcall(label.SetPoint, label, "RIGHT", bar, "RIGHT", -inset, 0) then return false end
+    elseif not (subtitle and keepHealthBar) then
         local fade = combatFades[frame]
         local drop = labels.npcNameDrop or 0
         if fade then drop = drop * fade.elapsed / COMBAT_FADE_SECONDS end
@@ -696,14 +712,16 @@ local function SetNameColor(frame, color)
     local label = frame.name
     if not originalNameColors[label] and type(label.GetTextColor) == "function" then
         local ok, r, g, b, a = pcall(label.GetTextColor, label)
-        if ok and type(r) == "number" then
-            originalNameColors[label] = {r, g, b, type(a) == "number" and a or 1}
+        if ok and ns.IsAccessibleValue(r) and ns.IsAccessibleValue(g) and ns.IsAccessibleValue(b)
+            and type(r) == "number" and type(g) == "number" and type(b) == "number" then
+            originalNameColors[label] = {r, g, b, ns.IsAccessibleValue(a) and type(a) == "number" and a or 1}
         end
     end
     if not originalVertexColors[label] and type(label.GetVertexColor) == "function" then
         local ok, r, g, b, a = pcall(label.GetVertexColor, label)
-        if ok and type(r) == "number" then
-            originalVertexColors[label] = {r, g, b, type(a) == "number" and a or 1}
+        if ok and ns.IsAccessibleValue(r) and ns.IsAccessibleValue(g) and ns.IsAccessibleValue(b)
+            and type(r) == "number" and type(g) == "number" and type(b) == "number" then
+            originalVertexColors[label] = {r, g, b, ns.IsAccessibleValue(a) and type(a) == "number" and a or 1}
         end
     end
     pcall(label.SetTextColor, label, color[1], color[2], color[3], 1)
@@ -711,6 +729,127 @@ local function SetNameColor(frame, color)
     if type(label.SetVertexColor) == "function" then
         pcall(label.SetVertexColor, label, color[1], color[2], color[3], 1)
     end
+end
+
+local function SetHostileRegionVisibility(frame, key, region, shown)
+    if IsProtected(frame) or IsCombatRestricted(frame) then return end
+    local regions = hostileRegions[frame]
+    local previous = regions and regions[key]
+    if previous and (shown == nil or previous.region ~= region) then
+        local oldRegion = previous.region
+        if IsProtected(oldRegion) or IsCombatRestricted(oldRegion) then return end
+        local current = ReadAppearanceValue(oldRegion.IsShown, oldRegion)
+        if type(current) ~= "boolean" then return end
+        if current == previous.applied and not pcall(oldRegion.SetShown, oldRegion, previous.original) then return end
+        regions[key], previous = nil, nil
+        if not next(regions) then hostileRegions[frame] = nil end
+    end
+    if shown == nil or IsProtected(region) or IsCombatRestricted(region) then return end
+    local current = ReadAppearanceValue(region.IsShown, region)
+    if type(current) ~= "boolean" or current == shown or not pcall(region.SetShown, region, shown) then return end
+    regions = regions or {}
+    local original = current
+    if previous and current == previous.applied then original = previous.original end
+    regions[key] = {region = region, original = original, applied = shown}
+    hostileRegions[frame] = regions
+end
+
+local function RestoreHostileRegions(frame)
+    if not hostileRegions[frame] then return end
+    SetHostileRegionVisibility(frame, "name")
+    SetHostileRegionVisibility(frame, "health")
+end
+
+local function ReadIconAnchor(icon)
+    if ReadAppearanceValue(icon.GetNumPoints, icon) ~= 1 or type(icon.GetPoint) ~= "function" then return end
+    local ok, point, relative, relativePoint, x, y = pcall(icon.GetPoint, icon, 1)
+    if ok and ns.IsAccessibleValue(relative) and ns.SafeString(point) and ns.SafeString(relativePoint)
+        and ns.IsAccessibleValue(x) and ns.IsAccessibleValue(y) and type(x) == "number" and type(y) == "number" then
+        return {point = point, relative = relative, relativePoint = relativePoint, x = x, y = y,
+            parent = ReadAppearanceValue(icon.GetParent, icon)}
+    end
+end
+
+local function MatchesIconAnchor(anchor, saved)
+    return anchor and saved and anchor.point == saved.point and anchor.relative == saved.relative
+        and anchor.relativePoint == saved.relativePoint and anchor.x == saved.x and anchor.y == saved.y
+        and anchor.parent == saved.parent
+end
+
+local function RestoreHostileObjective(frame)
+    local saved = hostileObjectiveAnchors[frame]
+    if not saved or IsProtected(saved.icon) or IsCombatRestricted(saved.icon) then return end
+    local icon, original = saved.icon, saved.original
+    if MatchesIconAnchor(ReadIconAnchor(icon), saved.applied) then
+        if not pcall(icon.SetPoint, icon, original.point, original.relative, original.relativePoint, original.x, original.y) then
+            return
+        end
+    end
+    hostileObjectiveAnchors[frame] = nil
+end
+
+local function AlignHostileObjective(plate, frame, bar)
+    local saved = hostileObjectiveAnchors[frame]
+    if saved then
+        if not IsProtected(saved.icon) and ReadAppearanceValue(saved.icon.IsShown, saved.icon) == true
+            and saved.applied.relative == bar and MatchesIconAnchor(ReadIconAnchor(saved.icon), saved.applied) then return end
+        RestoreHostileObjective(frame)
+        if hostileObjectiveAnchors[frame] then return end
+    end
+    local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+    if ns.ReadAccessibleFirstResult(isLoaded, "Questie") ~= true or type(plate.GetChildren) ~= "function" then return end
+    local children = {pcall(plate.GetChildren, plate)}
+    if not children[1] then return end
+    -- Questie uses an unnamed child of the outer plate with an Icon texture
+    -- and lastIcon. Its separate target portrait icon lives on the target frame.
+    for index = 2, #children do
+        local child = children[index]
+        if ns.IsAccessibleValue(child) and not IsProtected(child) and not IsCombatRestricted(child) and child.Icon
+            and ns.IsAccessibleValue(child.lastIcon) and (type(child.lastIcon) == "number" or ns.SafeString(child.lastIcon))
+            and ReadAppearanceValue(child.IsShown, child) == true then
+            local anchor = ReadIconAnchor(child)
+            if anchor and anchor.point == "LEFT" and anchor.relativePoint == "LEFT"
+                and anchor.parent == plate and (not anchor.relative or anchor.relative == plate) then
+                local y = 0
+                if pcall(child.SetPoint, child, "LEFT", bar, "LEFT", anchor.x, y) then
+                    local applied = ReadIconAnchor(child) or {
+                        point = "LEFT", relative = bar, relativePoint = "LEFT", x = anchor.x, y = y, parent = plate,
+                    }
+                    hostileObjectiveAnchors[frame] = {icon = child, original = anchor, applied = applied}
+                end
+                return
+            end
+        end
+    end
+end
+
+local function StyleHostileCreature(plate, frame, unit)
+    local settings = KnownPlayersSettings
+    local showName, showBar
+    local nameMode, healthMode = settings.hostileCreatureNameMode, settings.hostileCreatureHealthBarMode
+    if nameMode == "show" or nameMode == "hide" then showName = nameMode == "show" end
+    if ns.IsHealthBarMode(healthMode) then showBar = HealthBarVisible(healthMode) end
+    SetHostileRegionVisibility(frame, "name", frame.name, showName)
+    -- The cast bar is a sibling of the health bars on native plates.
+    local health = frame.HealthBarsContainer or frame.healthBar or frame.HealthBar
+    SetHostileRegionVisibility(frame, "health", health, showBar)
+    local color = settings.hostileCreatureColorMode == "custom" and settings.hostileCreatureNameColor
+    if color then SetNameColor(frame, color) else RestoreNameColor(frame) end
+    local name = frame.name
+    if showBar == false and not IsProtected(health) and ReadAppearanceValue(health.IsShown, health) == false
+        and not IsProtected(name) and ReadAppearanceValue(name.IsShown, name) == true
+        and ShowNameOnly(plate, frame, unit, true, "hostile", healthMode, color) then
+        AlignHostileObjective(plate, frame, GetNativeHealthBar(frame))
+    else
+        HideNameLabels(plate, frame)
+        RestoreHostileObjective(frame)
+    end
+end
+
+local function EnemyPlayerColor(unit)
+    local guid = ns.SafePlayerGUID(ns.SafeUnitGUID(unit))
+    local category = guid and ns.GetNameplateCategory(nil, guid, true)
+    return category and ns.GetNameplateCategoryColor(category)
 end
 
 local CHAT_BADGES = {
@@ -769,9 +908,19 @@ local function ReapplyNormalNameColor(frame, unit)
     local plate = binding and binding.plate
     local labels = plate and activeNameLabels[plate]
     if binding and binding.frame == frame and not IsProtected(plate)
-        and plate.UnitFrame == frame and ns.SafeString(plate.unitToken) == unit
-        and (binding.hideSummonName or (labels and labels.frame == frame and labels.replacesNativeName)) then
-        SuppressNativeName(frame)
+        and plate.UnitFrame == frame and ns.SafeString(plate.unitToken) == unit then
+        if binding.hostileCreature then
+            StyleHostileCreature(plate, frame, unit)
+            return
+        end
+        if binding.hideSummonName or (labels and labels.frame == frame and labels.replacesNativeName) then
+            SuppressNativeName(frame)
+        end
+    end
+    if player and ns.IsHostileUnit(unit) then
+        local color = EnemyPlayerColor(unit)
+        if color then SetNameColor(frame, color) end
+        return
     end
     if KnownPlayersSettings.knownOnlyNameplates and player and PlayerHealthBarVisible()
         and ns.CompareUnits(unit, "player") == false then
@@ -795,7 +944,7 @@ end
 local function CanRefreshSelectedPlate()
     if ReadAppearanceValue(UnitExists, "target") ~= true then return false end
     if ReadAppearanceValue(UnitIsPlayer, "target") == true then
-        return KnownPlayersSettings and KnownPlayersSettings.knownOnlyNameplates
+        return KnownPlayersSettings and (KnownPlayersSettings.knownOnlyNameplates or ns.IsHostileUnit("target"))
             and ns.CompareUnits("target", "player") == false
     end
     return IsNPCUnit("target")
@@ -894,6 +1043,8 @@ local function IsNonAttackableNPC(unit)
 end
 
 local function RestorePlateAppearance(plate, frame)
+    RestoreHostileRegions(frame)
+    RestoreHostileObjective(frame)
     HideNameLabels(plate, frame)
     RestoreFrame(frame, true)
     RestoreNameColor(frame)
@@ -913,6 +1064,9 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
     local totemMode = KnownPlayersSettings.totemHealthBarMode or "default"
     local showMinionName = KnownPlayersSettings.showMinionName ~= false
     local showTotemName = KnownPlayersSettings.showTotemName ~= false
+    local settings = KnownPlayersSettings
+    local customHostileAppearance = settings.hostileCreatureNameMode ~= "default"
+        or settings.hostileCreatureHealthBarMode ~= "default" or settings.hostileCreatureColorMode == "custom"
     local namesOnly, npcShowBar = not HealthBarVisible(playerMode), HealthBarVisible(npcMode)
     local platesByUnit = {}
     for _, plate in ipairs(GetPlateList()) do
@@ -935,6 +1089,7 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
         and (minionMode == "always" or minionMode == "default")
         and (totemMode == "always" or totemMode == "default")
         and showMinionName and showTotemName
+        and not customHostileAppearance and not settings.trackEnemyPlayers and not settings.trackRivals
         and not next(plateUnits) and not next(activeNameLabels) and not next(hiddenOuterPlates) then return end
     local showFriendlyMinions = knownOnly and ns.GetFriendlyMinionVisibility()
     local showFriendlyTotems = knownOnly and ns.GetFriendlyMinionVisibility(true)
@@ -942,8 +1097,24 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
         local frame = plate.UnitFrame
         local accessible = not IsProtected(frame) and not IsCombatRestricted(frame)
         local exists = accessible and UnitExists(unit)
-        local player = exists and UnitIsPlayer(unit)
+        local player = exists and ReadAppearanceValue(UnitIsPlayer, unit) == true
         local minion = exists and not player and ns.IsPlayerMinion(unit)
+        local otherPlayer = player and ns.CompareUnits(unit, "player") == false
+        local hostilePlayer = otherPlayer and ns.IsHostileUnit(unit)
+        local npcID = exists and not player and not minion and ns.GetNPCFromUnit and ns.GetNPCFromUnit(unit)
+        local hostileCreature
+        if npcID and ReadAppearanceValue(UnitPlayerControlled, unit) ~= true then
+            local reaction = ReadAppearanceValue(UnitReaction, unit, "player")
+            if type(reaction) == "number" then
+                hostileCreature = reaction > 0 and reaction < 4
+            else
+                hostileCreature = ns.IsHostileUnit(unit)
+            end
+        end
+        if not hostileCreature then
+            RestoreHostileRegions(frame)
+            RestoreHostileObjective(frame)
+        end
         local summonMode, hideSummonName
         if minion then
             local totem = ns.IsPlayerTotem(unit)
@@ -968,16 +1139,16 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
         local labels = activeNameLabels[plate]
         local restoreSummonAppearance = minion and binding and (binding.hideSummonName or changedFrames[frame]
             or (labels and labels.isMinion and labels.frame == frame))
-        local allowCombat = exists and (player and playerMode ~= "always"
+        local allowCombat = exists and (hostilePlayer or hostileCreature or player and playerMode ~= "always"
             or summonMode and summonMode ~= "always" or hideSummonName or restoreSummonAppearance
             or not player and not minion and npcMode ~= "always")
         local canStyle = not inCombat or allowCombat
-        local otherPlayer = player and ns.CompareUnits(unit, "player") == false
         local color, chatBadges
-        if not knownOnly and otherPlayer and (canStyle or labels) then
+        if not knownOnly and otherPlayer and not hostilePlayer and (canStyle or labels) then
             color, chatBadges = PlayerNameplateStyle(unit, true)
         end
-        if not knownOnly and ((player and not chatBadges) or (summonMode == "always" and not hideSummonName)) then
+        if not knownOnly and ((player and not hostilePlayer and not chatBadges)
+            or (summonMode == "always" and not hideSummonName)) then
             if hiddenOuterPlates[plate] then RestoreOuterPlate(plate) end
             RestorePlateAppearance(plate, frame)
             plateUnits[unit] = nil
@@ -987,16 +1158,12 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
                 plateUnits[unit] = binding
             end
             binding.hideSummonName = hideSummonName
-            local filteredPlayer = otherPlayer and knownOnly and not IsRecognized(unit)
+            local filteredPlayer = otherPlayer and knownOnly and not hostilePlayer and not IsRecognized(unit)
             local filteredMinion = minion and knownOnly and not IsRecognizedMinion(unit)
-            local npcID, category, classified, override
-            if not player and not minion then
-                -- Read creature identity once. Unavailable GUIDs are left visible.
-                npcID = ns.GetNPCFromUnit and ns.GetNPCFromUnit(unit)
-                if npcID then
-                    category, classified = ns.GetNPCNameplateCategory(npcID)
-                    override = ns.GetNPCVisibilityOverride and ns.GetNPCVisibilityOverride(npcID) or "auto"
-                end
+            local category, classified, override
+            if npcID then
+                category, classified = ns.GetNPCNameplateCategory(npcID)
+                override = ns.GetNPCVisibilityOverride and ns.GetNPCVisibilityOverride(npcID) or "auto"
             end
             local filteredNPC = npcID and (override == "hide"
                 or (override ~= "show" and classified and not category and IsNonAttackableNPC(unit)))
@@ -1005,10 +1172,19 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
             -- A target lookup alone cannot reliably track a hidden plate after deselection.
             local hideOuter = (filtered or hideSummonPlate) and plate ~= selectedOnlyPlate
             if not hideOuter and hiddenOuterPlates[plate] then RestoreOuterPlate(plate) end
+            binding.hostileCreature = hostileCreature and not filtered
 
             if filtered then
                 RestorePlateAppearance(plate, frame)
                 if hideOuter and not inCombat then HideOuterPlate(plate, unit, frame) end
+            elseif canStyle and hostilePlayer then
+                HideNameLabels(plate, frame)
+                RestoreFrame(frame, true)
+                local enemyColor = EnemyPlayerColor(unit)
+                if enemyColor then SetNameColor(frame, enemyColor) else RestoreNameColor(frame) end
+            elseif canStyle and hostileCreature then
+                RestoreFrame(frame, true)
+                StyleHostileCreature(plate, frame, unit)
             elseif canStyle and otherPlayer then
                 if knownOnly then color, chatBadges = PlayerNameplateStyle(unit) end
                 if knownOnly and namesOnly then

@@ -44,6 +44,13 @@ function ns.IsPlayerMinion(unit)
     return ok and ns.IsAccessibleValue(result) and result == true
 end
 
+function ns.IsHostileUnit(unit)
+    local enemy = ns.ReadAccessibleFirstResult(UnitIsEnemy, "player", unit)
+    if type(enemy) == "boolean" then return enemy end
+    local reaction = ns.ReadAccessibleFirstResult(UnitReaction, unit, "player")
+    return type(reaction) == "number" and reaction > 0 and reaction < 4
+end
+
 function ns.IsPlayerTotem(unit)
     if type(UnitCreatureType) ~= "function" then return nil end
     local ok, _, creatureType = pcall(UnitCreatureType, unit)

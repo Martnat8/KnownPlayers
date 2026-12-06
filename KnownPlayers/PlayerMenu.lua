@@ -109,6 +109,19 @@ local function AddPlayerMenu(menuTag, rootDescription, contextData)
         end)
     end
 
+    local rival = ns.PlayerHasCategory(savedRecord, "rival")
+    if rival or (guid and ns.IsHostileUnit(unit)) then
+        AddButton(rival and "Remove from Rivals" or "Add to Rivals", function()
+            if rival then
+                if ns.GetPlayer(savedKey) == savedRecord and ns.RemovePlayerCategory(savedKey, "rival", true) then Refresh() end
+            else
+                local currentUnit = CurrentUnit()
+                if currentUnit and ns.IsHostileUnit(currentUnit)
+                    and ns.RememberPlayer(key, "rival", nil, guid, realm, currentUnit) then Refresh() end
+            end
+        end)
+    end
+
     local avoided = ns.PlayerHasCategory(savedRecord, "avoid")
     local avoidLabel = ns.GetPlayerCategoryLabel("avoid")
     AddButton((avoided and "Remove from " or "Add to ") .. avoidLabel, function()

@@ -123,6 +123,7 @@ local function Settings(value)
         mapSightingSeconds = LocationMemory,
         knownOnlyNameplates = Boolean, filterNPCNameplates = Boolean,
         nameplatesClickable = Boolean, chatBadgesClickable = Boolean,
+        friendlyNameplatesClickable = Boolean, enemyNameplatesClickable = Boolean,
         showChatBadges = Boolean,
         chatBadgeMessageMode = function(mode)
             if not ns.IsChatBadgeMessageMode(mode) then Invalid() end
@@ -136,6 +137,16 @@ local function Settings(value)
         playerHealthBarMode = HealthMode, npcHealthBarMode = HealthMode,
         minionHealthBarMode = SummonHealthMode, totemHealthBarMode = SummonHealthMode,
         showMinionName = Boolean, showTotemName = Boolean,
+        hostileCreatureNameMode = function(mode)
+            if not ns.IsHostileCreatureNameMode(mode) then Invalid() end
+            return mode
+        end,
+        hostileCreatureHealthBarMode = SummonHealthMode,
+        hostileCreatureColorMode = function(mode)
+            if mode ~= "default" and mode ~= "custom" then Invalid() end
+            return mode
+        end,
+        hostileCreatureNameColor = Color,
         showGuildInNamesOnly = Boolean, showNPCTitle = Boolean, useAlternateAvoidName = Boolean,
         nameplateCategoryColors = Colors, npcNameplateCategoryColors = Colors,
         nameplateColorOrder = Order, npcNameplateColorOrder = Order, nameplatePriorityVersion = Stamp,
@@ -393,6 +404,7 @@ end
 local OPTIONAL_BACKUP_PREFERENCES = {
     "useAlternateAvoidName", "showChatBadges", "chatBubbleSeconds",
     "minionHealthBarMode", "totemHealthBarMode", "showMinionName", "showTotemName",
+    "hostileCreatureNameMode", "hostileCreatureHealthBarMode", "hostileCreatureColorMode", "hostileCreatureNameColor",
     "showGuildLocationWorldMap", "mapLocationCategories", "mapSightingSeconds",
 }
 
@@ -403,6 +415,12 @@ local function PreserveOmittedPreferences(settings)
     if settings.chatBadgeMessageMode == nil and settings.chatBadgesClickable == nil then
         settings.chatBadgeMessageMode = KnownPlayersSettings.chatBadgeMessageMode
     end
+    if settings.nameplatesClickable == nil then
+        if settings.friendlyNameplatesClickable == nil then settings.friendlyNameplatesClickable = KnownPlayersSettings.friendlyNameplatesClickable end
+        if settings.enemyNameplatesClickable == nil then settings.enemyNameplatesClickable = KnownPlayersSettings.enemyNameplatesClickable end
+    end
+    settings.categoryRetention = settings.categoryRetention or {}
+    if settings.categoryRetention.enemy == nil then settings.categoryRetention.enemy = KnownPlayersSettings.categoryRetention.enemy end
 end
 
 local function DescribeTrackingChanges(settings)

@@ -199,7 +199,7 @@ for _, frame in ipairs(frames) do
 end
 assert(centeredScroller, "Appearance should make room for the scrollbar when content overflows")
 
-local playerFilter, npcFilter, clickToggle, badgeToggle, minimapToggle, backupsButton, resetButton, setupApplyButton
+local playerFilter, npcFilter, badgeToggle, minimapToggle, backupsButton, resetButton, setupApplyButton
 local aboutButton
 local chatKeys = {["Whisper"] = "whisper", ["General Chat"] = "generalChat", ["Trade Chat"] = "tradeChat", ["Yells"] = "yell"}
 local chatRows, targetRow, avoidRow = {}, nil, nil
@@ -208,8 +208,6 @@ for _, frame in ipairs(frames) do
         playerFilter = frame
     elseif frame.Text and frame.Text.text == "Filter NPC nameplates" then
         npcFilter = frame
-    elseif frame.Text and frame.Text.text == "Clickable nameplates" then
-        clickToggle = frame
     elseif frame.Text and frame.Text.text == "Enable chat badges" then
         badgeToggle = frame
     elseif frame.Text and frame.parent.tracking == frame and chatKeys[frame.Text.text] then
@@ -232,8 +230,7 @@ for _, frame in ipairs(frames) do
 end
 assert(playerFilter and npcFilter and playerFilter.topOffset == npcFilter.topOffset
     and playerFilter.leftOffset < npcFilter.leftOffset, "Both filters should share the primary row")
-assert(clickToggle and clickToggle.leftOffset == playerFilter.leftOffset)
-local homeContent = clickToggle.parent
+local homeContent = assert(badgeToggle).parent.parent
 local homeScroller = homeContent.parent
 local homePage = homeScroller.parent
 local filterHeader = playerFilter.parent
@@ -243,7 +240,7 @@ assert(filterHeader.topOffset - filterHeader:GetHeight() == homeScroller.topOffs
     "The filtering controls should sit above the scrolling viewport")
 assert(npcFilter.topOffset - npcFilter:GetHeight() > -filterHeader:GetHeight())
 local setupCard = assert(setupApplyButton).parent
-local setupHighlight, chatSection, chatDisclosure, chatSummary, locationsSection, dataSection
+local setupHighlight, clickSection, chatSection, chatDisclosure, chatSummary, locationsSection, dataSection
 for _, texture in ipairs(textures) do
     if texture.parent == setupCard and texture.layer == "BACKGROUND" then setupHighlight = texture end
 end
@@ -251,9 +248,10 @@ assert(setupHighlight and not setupHighlight:IsShown())
 for _, label in ipairs(fontStrings) do
     local value = label:GetText()
     assert(value ~= "Saved players", "Player Lists should omit the Saved players header")
-    if label.parent == homePage or label.parent == clickToggle.parent then
+    if label.parent == homePage or label.parent == homeContent then
         assert(value ~= "Version " .. ns.AddonVersion and value ~= "https://github.com/Martnat8/KnownPlayers")
     end
+    if value == "Clickable Nameplates" and label.parent.parent == homeContent then clickSection = label.parent end
     if value == "Chat Badges" and label.parent.parent == homeContent then chatSection = label.parent end
     if value == "Tracked chat channels" then chatDisclosure = label.parent end
     if label.parent == chatDisclosure and value:match(" selected$") then chatSummary = label end
@@ -263,6 +261,7 @@ for _, label in ipairs(fontStrings) do
     assert(value ~= "Chat Memory", "Chat memory must use the category controls")
 end
 assert(chatSection and badgeToggle.parent == chatSection and badgeToggle:GetChecked())
+assert(clickSection and clickSection.leftOffset == playerFilter.leftOffset)
 assert(chatDisclosure.parent == chatSection and chatSummary:GetText() == "0 of 3 selected")
 local chatPanel = chatRows.yell.parent
 assert(chatPanel.parent == chatSection and chatPanel.topLeftTarget == chatDisclosure and not chatPanel:IsShown())
@@ -291,6 +290,7 @@ local function AppearanceSections(window)
             if title == "Distance & Opacity" then sections.distance = frame end
         elseif frame.parent == sections.names then
             if title == "Minions & Totems" then sections.summonButton = frame end
+            if title == "Hostile Creatures" then sections.hostileButton = frame end
         elseif frame.parent and frame.parent.parent == sections.names then
             if title == "Minions" then sections.summons = frame.parent end
         elseif frame.parent and frame.parent.parent == sections.body then
@@ -300,7 +300,7 @@ local function AppearanceSections(window)
     end
     assert(sections.playerColors and sections.npcColors)
     sections.colors = sections.playerColors.parent
-    assert(sections.summonButton and sections.summons and sections.distance and sections.colors)
+    assert(sections.summonButton and sections.summons and sections.hostileButton and sections.distance and sections.colors)
     assert(sections.summonButton.topLeftTarget == sections.names and sections.summons.topLeftTarget == sections.summonButton
         and sections.summons.topLeftPoint == "BOTTOMLEFT")
     assert(sections.playerColors.parent == sections.colors and sections.npcColors.parent == sections.colors)
@@ -326,6 +326,35 @@ do
     assert(appearance.names:GetHeight() == namesHeight)
     assert(appearance.colors:IsShown() and appearance.colors.topOffset == colorsTop
         and appearance.body:GetHeight() == baseHeight)
+
+    local hostilePanel
+    for _, frame in ipairs(frames) do
+        if frame.parent == appearance.names and frame.topLeftTarget == appearance.hostileButton then hostilePanel = frame end
+    end
+    assert(hostilePanel and not hostilePanel:IsShown())
+    appearance.hostileButton:OnClick()
+    assert(hostilePanel:IsShown() and appearance.distance.topOffset < distanceTop)
+    local hostileChoices = {Hide = "hostileCreatureNameMode", Never = "hostileCreatureHealthBarMode",
+        Custom = "hostileCreatureColorMode"}
+    for _, frame in ipairs(frames) do
+        if frame.parent == hostilePanel and frame.menuSetup then
+            assert(frame.selectionText() == "WoW default")
+            frame.menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
+                local key = hostileChoices[label]
+                if key then
+                    select(value)
+                    assert(KnownPlayersSettings[key] == value and frame.selectionText() == label)
+                    hostileChoices[label] = nil
+                end
+            end})
+            frame.menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
+                if label == "WoW default" then select(value) end
+            end})
+        end
+    end
+    assert(not next(hostileChoices))
+    appearance.hostileButton:OnClick()
+    assert(not hostilePanel:IsShown() and appearance.names:GetHeight() == namesHeight)
 
     local dropdowns = {}
     for _, frame in ipairs(frames) do
@@ -462,6 +491,8 @@ selectWhisper["30 seconds"]()
 local order = KnownPlayersSettings.nameplateColorOrder
 assert(table.concat(order, ",", 1, 3) == "yell,tradeChat,generalChat")
 local listOrder = table.concat(order, ",", 4)
+assert(listOrder == "avoid,rival,enemy,guild,associated,manual,raid,party,trade,whisper,target",
+    "Player Lists should start in default priority order")
 local listRows = {}
 for _, frame in ipairs(frames) do
     if frame:GetText() == "List" then listRows[frame.parent] = true end
@@ -625,8 +656,8 @@ assert(backupsButton.topLeftTarget == dataSection and resetButton.topRightTarget
     and backupsButton.topOffset == resetButton.topRightOffset, "Keep backup and reset on the same row")
 assert(StaticPopupDialogs.KNOWNPLAYERS_RESET_SETTINGS.text:find("Your saved player and NPC lists will be kept.", 1, true))
 local function CheckSettingsLayout(setupBottom)
-    assert(clickToggle.topOffset < setupBottom)
-    assert(chatSection.topOffset < clickToggle.topOffset - clickToggle:GetHeight())
+    assert(clickSection.topOffset < setupBottom)
+    assert(chatSection.topOffset < clickSection.topOffset - clickSection:GetHeight())
     assert(locationsSection.topOffset < chatSection.topOffset - chatSection:GetHeight())
     assert(dataSection.topOffset < locationsSection.topOffset - locationsSection:GetHeight())
     local bottomPadding = homeContent:GetHeight() + dataSection.topOffset - dataSection:GetHeight()
@@ -664,11 +695,18 @@ npcFilter:OnClick()
 assert(not setupCard:IsShown())
 assert(homeContent:GetHeight() == collapsedHeight)
 CheckSettingsLayout(0)
-assert(clickToggle:GetChecked() and hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
+local clickDropdowns = {}
+for _, frame in ipairs(frames) do
+    if frame.parent == clickSection and frame.menuSetup then clickDropdowns[#clickDropdowns + 1] = frame end
+end
+table.sort(clickDropdowns, function(a, b) return a.topOffset > b.topOffset end)
+assert(#clickDropdowns == 2 and clickDropdowns[1].selectionText() == "WoW default"
+    and clickDropdowns[2].selectionText() == "WoW default")
+assert(hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
 local messageModeDropdown, bubbleDurationDropdown
 for _, frame in ipairs(frames) do
     if frame.parent == chatSection and frame.menuSetup then
-        if frame.selectionText() == "On click" then messageModeDropdown = frame
+        if frame.selectionText() == "On hover" then messageModeDropdown = frame
         elseif frame.selectionText() == "5 seconds" then bubbleDurationDropdown = frame end
     end
 end
@@ -679,9 +717,12 @@ local function Choose(dropdown, text)
     end})
     assert(dropdown.selectionText() == text)
 end
-clickToggle:SetChecked(false)
-clickToggle:OnClick()
-assert(not KnownPlayersSettings.nameplatesClickable and hitTestInsets[0][1] > 100 and hitTestInsets[1][4] > 100)
+Choose(messageModeDropdown, "On click")
+Choose(clickDropdowns[1], "Click-through")
+assert(not KnownPlayersSettings.friendlyNameplatesClickable and KnownPlayersSettings.enemyNameplatesClickable)
+assert(hitTestInsets[0][1] > 100 and hitTestInsets[1][4] == 8)
+Choose(clickDropdowns[2], "Click-through")
+assert(hitTestInsets[0][1] > 100 and hitTestInsets[1][4] > 100)
 assert(KnownPlayersSettings.chatBadgeMessageMode == "click")
 Choose(messageModeDropdown, "On hover")
 Choose(bubbleDurationDropdown, "10 seconds")
@@ -704,9 +745,10 @@ chatDisclosure:OnClick()
 badgeToggle:SetChecked(true)
 badgeToggle:OnClick()
 assert(KnownPlayersSettings.showChatBadges and messageModeDropdown.enabled and bubbleDurationDropdown.enabled)
-clickToggle:SetChecked(true)
-clickToggle:OnClick()
-assert(KnownPlayersSettings.nameplatesClickable and hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
+Choose(clickDropdowns[1], "WoW default")
+Choose(clickDropdowns[2], "WoW default")
+assert(KnownPlayersSettings.friendlyNameplatesClickable and KnownPlayersSettings.enemyNameplatesClickable)
+assert(hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
 assert(KnownPlayersSettings.chatBadgeMessageMode == "hover" and KnownPlayersSettings.chatBubbleSeconds == 10)
 
 local npcDistanceSlider, appearanceEvents

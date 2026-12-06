@@ -392,9 +392,13 @@ end)
 local targetFrame = CreateFrame("Frame")
 targetFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
 targetFrame:SetScript("OnEvent", function()
-    if KnownPlayersDB and KnownPlayersSettings and KnownPlayersSettings.trackTargets then
+    local settings = KnownPlayersSettings
+    if KnownPlayersDB and settings and (settings.trackTargets or settings.trackEnemyPlayers) then
         local key, guid = GetPlayerKey("target")
-        if key then ns.RememberPlayer(key, "target", nil, guid, nil, "target") end
+        if key and settings.trackTargets then ns.RememberPlayer(key, "target", nil, guid, nil, "target") end
+        if key and guid and settings.trackEnemyPlayers and ns.IsHostileUnit("target") then
+            ns.RememberPlayer(key, "enemy", nil, guid, nil, "target")
+        end
     end
     -- Recognize the new encounter before the filter decides which plates to hide.
     if ns.OnNameplateTargetChanged then ns.OnNameplateTargetChanged() end

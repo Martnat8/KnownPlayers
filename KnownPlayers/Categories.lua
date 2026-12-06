@@ -9,6 +9,8 @@ ns.PlayerCategories = {
     {key = "target", label = "Target", tracking = "trackTargets"},
     {key = "manual", label = "Manually Remembered", tracking = "trackManual"},
     {key = "avoid", label = "Avoid", tracking = "trackAvoid"},
+    {key = "enemy", label = "Enemy Players", tracking = "trackEnemyPlayers"},
+    {key = "rival", label = "Rivals", tracking = "trackRivals"},
     {key = "generalChat", label = "General Chat", tracking = "trackGeneralChat", publicChat = true},
     {key = "tradeChat", label = "Trade Chat", tracking = "trackTradeChat", publicChat = true},
     {key = "yell", label = "Yells", tracking = "trackYells", publicChat = true},

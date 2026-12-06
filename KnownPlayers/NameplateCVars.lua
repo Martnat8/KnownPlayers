@@ -145,30 +145,37 @@ local function ApplyClickInsets(plateType, clickable, backup)
     return applied
 end
 
-local function ApplyNameplateClicks(clickable)
+local function ApplyNameplateClicks(friendly, enemy)
     if not KnownPlayersSettings then return false end
     local backup = KnownPlayersSettings.nameplateClickInsetsBackup
     if type(backup) ~= "table" then backup = {} end
-    if clickable and not next(backup) then return true end
+    if friendly ~= false and enemy ~= false and not next(backup) then return true end
     if not ns.CanSetNameplateClicks() or InCombatLockdown() then return false end
     local types = Enum.NamePlateType
-    local friendlyApplied = ApplyClickInsets(types.Friendly, clickable, backup)
-    local enemyApplied = ApplyClickInsets(types.Enemy, clickable, backup)
+    local friendlyApplied = friendly == nil or ApplyClickInsets(types.Friendly, friendly, backup)
+    local enemyApplied = enemy == nil or ApplyClickInsets(types.Enemy, enemy, backup)
     KnownPlayersSettings.nameplateClickInsetsBackup = next(backup) and backup or nil
     return friendlyApplied and enemyApplied
 end
 
 function ns.SyncNameplateClicks()
     if not KnownPlayersSettings then return false end
-    return ApplyNameplateClicks(KnownPlayersSettings.nameplatesClickable ~= false)
+    return ApplyNameplateClicks(KnownPlayersSettings.friendlyNameplatesClickable ~= false,
+        KnownPlayersSettings.enemyNameplatesClickable ~= false)
 end
 
-function ns.SetNameplatesClickable(clickable)
-    if ApplyNameplateClicks(clickable) then
-        KnownPlayersSettings.nameplatesClickable = clickable
+function ns.SetNameplatesClickable(group, clickable)
+    local friendly = group == "friendly"
+    local setting = friendly and "friendlyNameplatesClickable" or "enemyNameplatesClickable"
+    local function Apply(value)
+        if friendly then return ApplyNameplateClicks(value, nil) end
+        return ApplyNameplateClicks(nil, value)
+    end
+    if Apply(clickable) then
+        KnownPlayersSettings[setting] = clickable
         return true
     end
-    ns.SyncNameplateClicks()
+    Apply(KnownPlayersSettings[setting] ~= false)
     return false
 end
 
@@ -314,19 +321,28 @@ function ns.SyncNPCNameplateCVars()
     npcSyncing = false
 end
 
+local function SyncChangedNameOption(name, sync, filterLabel)
+    local wasEnabled = ReadNativeNameCVar(name) == "1"
+    sync()
+    if wasEnabled and ReadNativeNameCVar(name) == "0" then
+        print("|cff33ff99KnownPlayers:|r " .. filterLabel
+            .. " turned a WoW Names option back off. Turn off this filter to use that option.")
+    end
+end
+
 function ns.OnNameplateCVarUpdate(key)
     key = ns.SafeString(key)
     if not key then return end
     key = key:lower()
     for _, name in ipairs(nativePlayerNameCVars) do
         if key == name:lower() then
-            ns.SyncNativeOverheadNames()
+            SyncChangedNameOption(name, ns.SyncNativeOverheadNames, "Filter player nameplates")
             return
         end
     end
     for _, name in ipairs(npcNameCVars) do
         if key == name:lower() then
-            ns.SyncNPCNameplateCVars()
+            SyncChangedNameOption(name, ns.SyncNPCNameplateCVars, "Filter NPC nameplates")
             return
         end
     end
@@ -336,5 +352,5 @@ function ns.ShutdownNameplateCVars()
     nativeNamesShuttingDown, npcCVarsShuttingDown = true, true
     ns.RestoreNativeOverheadNames()
     ns.RestoreNPCNameplateCVars()
-    ApplyNameplateClicks(true)
+    ApplyNameplateClicks(true, true)
 end

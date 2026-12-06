@@ -174,7 +174,7 @@ local function ShowAbout(parent)
         {"Player Lists & Tracking",
             "Remember players from parties, raids, guild rosters, trades, whispers, and targeting. " ..
             "Set retention for timed categories with Remember for. Drag categories to set nameplate color priority. " ..
-            "Choose Remember Player from a player's portrait menu to save them manually."},
+            "Enable Enemy Players to remember enemies you target. Choose Remember Player or Add to Rivals from a player's portrait menu."},
         {"All Players & Player History",
             "Click List to browse a category. Search All Players by name, realm, reason, note, or tag. " ..
             "Filter by class or reason and use class and race icons and status dots to scan the list. " ..
@@ -198,8 +198,8 @@ local function ShowAbout(parent)
             "Enable player and NPC filters separately in Settings. Player filtering shows nameplates for people " ..
             "you know. The setup notice can enable the required WoW options. Control friendly and enemy nameplate " ..
             "clicks outside combat. In Appearance, set name formats, guild names or NPC titles, health-bar modes, " ..
-            "category colors, distances, and minimum opacity. Expand Minions & Totems for separate visibility, " ..
-            "name, and health-bar controls."},
+            "category colors, distances, and minimum opacity. Under Names & Health, expand Minions & Totems " ..
+            "or Hostile Creatures to adjust their appearance."},
         {"Chat Badges",
             "Opt into General Chat, Trade Chat, or Yells and choose how long to remember each channel. " ..
             "Show or hide badges and choose whether a click or hover opens the latest message. " ..
@@ -370,8 +370,10 @@ local function AddRetentionDropdown(row, key, x, relayout)
         status:SetSize(78, 25)
         status:SetPoint("TOPLEFT", row, "TOPLEFT", x, -2)
         status:EnableMouse(true)
-        Label(status, "No timer", 7, -6)
-        AddControlTooltip(status, "This category has no configurable retention timer.")
+        local isRival = key == "rival"
+        Label(status, isRival and "Forever" or "No timer", 7, -6)
+        AddControlTooltip(status, isRival and "Rivals are saved until you remove them."
+            or "This category has no configurable retention timer.")
         return
     end
     local dropdown = Dropdown(row, x, -2, TRACKING_CONTROLS.duration)
@@ -953,6 +955,11 @@ local function AddPriorityTable(body, top, options)
             options.setEnabled(key, checked)
         end)
         if options.player and key == "avoid" then AddAvoidTrackingLabel(row) end
+        if key == "enemy" then
+            AddControlTooltip(row.tracking, "Remember enemy players when you target them.")
+        elseif key == "rival" then
+            AddControlTooltip(row.tracking, "Show a distinct nameplate color for players you add to Rivals.")
+        end
         if retain then
             AddRetentionDropdown(row, key, TRACKING_CONTROLS.durationX, function()
                 if ready then Layout() end
@@ -1042,6 +1049,33 @@ local function AddChatBadgeControls(parent, scroller, relayout)
     return section
 end
 
+local function AddNameplateClickControls(parent)
+    local section = CreateFrame("Frame", nil, parent)
+    section:SetSize(SETTINGS_SECTION_WIDTH, 78)
+    SettingsHeading(section, "Clickable Nameplates", 0, 0, SETTINGS_SECTION_WIDTH)
+    local choices = {{"default", "WoW default"}, {"through", "Click-through"}}
+    local controls = {}
+    for index, definition in ipairs({
+        {group = "friendly", label = "Friendly nameplates", key = "friendlyNameplatesClickable"},
+        {group = "enemy", label = "Enemy nameplates", key = "enemyNameplatesClickable"},
+    }) do
+        local y = -19 - (index - 1) * 28
+        Label(section, definition.label, 3, y - 6, "GameFontHighlight")
+        local dropdown = Dropdown(section, 154, y, 142)
+        SetupChoiceDropdown(dropdown, choices, function()
+            return KnownPlayersSettings[definition.key] == false and "through" or "default"
+        end, function(mode)
+            if not ns.SetNameplatesClickable(definition.group, mode == "default") then
+                print("|cff33ff99KnownPlayers:|r WoW could not change " .. definition.group .. " nameplate clicks.")
+            end
+            dropdown:Update()
+        end)
+        AddControlTooltip(dropdown, "Click-through lets clicks pass behind " .. definition.group .. " player and NPC nameplates.")
+        controls[index] = dropdown
+    end
+    return section, controls
+end
+
 local function BuildSettingsPage(parent)
     local filterHeight = 70
     local rightColumn = TABLE_LEFT + math.floor(SETTINGS_SECTION_WIDTH / 2)
@@ -1064,14 +1098,7 @@ local function BuildSettingsPage(parent)
             ns.RefreshKnownNameplates()
         end, function() return KnownPlayersSettings.filterNPCNameplates end)
 
-    local clickable
-    clickable = Checkbox(content, TABLE_LEFT, 0, "Clickable nameplates",
-        KnownPlayersSettings.nameplatesClickable ~= false, function(checked)
-            if not ns.SetNameplatesClickable(checked) then
-                clickable:SetChecked(KnownPlayersSettings.nameplatesClickable ~= false)
-                print("|cff33ff99KnownPlayers:|r WoW could not change nameplate clicks.")
-            end
-        end, function() return KnownPlayersSettings.nameplatesClickable ~= false end)
+    local clickable, clickControls = AddNameplateClickControls(content)
     local Layout
     local function Refresh() Layout() end
     local layoutSetup = AddNameplateSetup(content, Refresh)
@@ -1090,7 +1117,8 @@ local function BuildSettingsPage(parent)
     reset:SetPoint("TOPRIGHT", data, "TOPRIGHT", 0, -26)
 
     Layout = function()
-        clickable:SetEnabled(ns.CanSetNameplateClicks and ns.CanSetNameplateClicks() and not InCombatLockdown() or false)
+        local canSetClicks = ns.CanSetNameplateClicks and ns.CanSetNameplateClicks() and not InCombatLockdown()
+        for _, control in ipairs(clickControls) do control:SetEnabled(canSetClicks == true) end
         local players = KnownPlayersSettings.knownOnlyNameplates
         local npcs = KnownPlayersSettings.filterNPCNameplates
         local questieReady = npcs and ns.IsQuestieDBConnected()
@@ -1314,6 +1342,57 @@ local function AddNameplateSliders(page, body, anchor)
     return height
 end
 
+local function PickNameplateColor(color, save)
+    local picker = ColorPickerFrame
+    if not picker then return end
+    local function Apply() save(picker:GetColorRGB()) end
+    if type(picker.SetupColorPickerAndShow) == "function" then
+        picker:SetupColorPickerAndShow({
+            r = color[1], g = color[2], b = color[3], hasOpacity = false,
+            swatchFunc = Apply,
+            cancelFunc = function() save(color[1], color[2], color[3]) end,
+        })
+    else
+        picker.func = Apply
+        picker.hasOpacity = false
+        picker:SetColorRGB(color[1], color[2], color[3])
+        picker:Show()
+    end
+end
+
+local function AddHostileCreatureControls(panel)
+    panel:SetHeight(89)
+    local colorButton, swatch
+    local function RefreshColor()
+        local settings = KnownPlayersSettings
+        local color = settings.hostileCreatureNameColor
+        colorButton:SetShown(settings.hostileCreatureColorMode == "custom")
+        swatch:SetColorTexture(color[1], color[2], color[3], 1)
+    end
+    local function AddRow(title, y, key, choices)
+        AddSettingsDropdown(panel, title, y, choices, function() return KnownPlayersSettings[key] end,
+            function(value)
+                KnownPlayersSettings[key] = value
+                RefreshColor()
+                ns.RefreshKnownNameplates()
+            end)
+    end
+    AddRow("Creature name", -1, "hostileCreatureNameMode",
+        {{"default", "WoW default"}, {"show", "Show"}, {"hide", "Hide"}})
+    AddRow("Health bar", -30, "hostileCreatureHealthBarMode", {{"default", "WoW default"}, unpack(HEALTH_CHOICES)})
+    AddRow("Name color", -59, "hostileCreatureColorMode", {{"default", "WoW default"}, {"custom", "Custom"}})
+    colorButton, swatch = ColorButton(panel, function() return "hostile creatures" end, function()
+        PickNameplateColor(KnownPlayersSettings.hostileCreatureNameColor, function(r, g, b)
+            KnownPlayersSettings.hostileCreatureNameColor = {r, g, b}
+            RefreshColor()
+            ns.RefreshKnownNameplates()
+        end)
+    end)
+    colorButton:SetPoint("TOPLEFT", panel, "TOPLEFT", SETTINGS_VALUE_X + 149, -60)
+    RefreshColor()
+    RegisterSettingsRefresher(RefreshColor)
+end
+
 local function AddColorTable(box, title, orderKey, getLabel, getColor, colorKey)
     Label(box, title, 10, -11, "GameFontNormal")
     local rows = {}
@@ -1330,29 +1409,11 @@ local function AddColorTable(box, title, orderKey, getLabel, getColor, colorKey)
     end
 
     local function PickColor(key)
-        local picker = ColorPickerFrame
-        if not picker then return end
-        local color = getColor(key)
-        local function Save(r, g, b)
+        PickNameplateColor(getColor(key), function(r, g, b)
             KnownPlayersSettings[colorKey][key] = {r, g, b}
             Refresh()
             ns.RefreshKnownNameplates()
-        end
-        local function Apply()
-            Save(picker:GetColorRGB())
-        end
-        if type(picker.SetupColorPickerAndShow) == "function" then
-            picker:SetupColorPickerAndShow({
-                r = color[1], g = color[2], b = color[3], hasOpacity = false,
-                swatchFunc = Apply,
-                cancelFunc = function() Save(color[1], color[2], color[3]) end,
-            })
-        else
-            picker.func = Apply
-            picker.hasOpacity = false
-            picker:SetColorRGB(color[1], color[2], color[3])
-            picker:Show()
-        end
+        end)
     end
 
     for _, key in ipairs(KnownPlayersSettings[orderKey]) do
@@ -1412,6 +1473,10 @@ local function BuildAppearancePage(parent)
     summonHelp:SetJustifyH("LEFT")
     summons:SetHeight(summonHeight + 8 + summonHelp:GetStringHeight())
 
+    local hostile = CreateFrame("Frame", nil, names)
+    hostile:SetWidth(insideWidth)
+    AddHostileCreatureControls(hostile)
+
     local distance = CreateFrame("Frame", nil, body, "InsetFrameTemplate")
     distance:SetWidth(width)
     local heading = Label(distance, "Distance & Opacity", padding, -padding, "GameFontNormal")
@@ -1433,10 +1498,14 @@ local function BuildAppearancePage(parent)
         return y - section:GetHeight()
     end
 
-    local summonGap = 4
-    local function Layout(expanded)
-        local namesHeight = summonTop + DISCLOSURE_HEIGHT + padding
-        if expanded then namesHeight = namesHeight + summonGap + summons:GetHeight() end
+    local disclosureGap = 4
+    local hostileButton
+    local function Layout()
+        local hostileTop = summonTop + DISCLOSURE_HEIGHT + disclosureGap
+        if summons:IsShown() then hostileTop = hostileTop + disclosureGap + summons:GetHeight() end
+        PlaceAt(hostileButton, names, padding, -hostileTop)
+        local namesHeight = hostileTop + DISCLOSURE_HEIGHT + padding
+        if hostile:IsShown() then namesHeight = namesHeight + disclosureGap + hostile:GetHeight() end
         names:SetHeight(namesHeight)
         local bottom = PlaceSection(names, -gap)
         bottom = PlaceSection(distance, bottom - gap)
@@ -1445,8 +1514,10 @@ local function BuildAppearancePage(parent)
     end
     local summonButton = SettingsDisclosure(names, "Minions & Totems", insideWidth, summons, Layout)
     summonButton:SetPoint("TOPLEFT", names, "TOPLEFT", padding, -summonTop)
-    summons:SetPoint("TOPLEFT", summonButton, "BOTTOMLEFT", 0, -summonGap)
-    Layout(false)
+    summons:SetPoint("TOPLEFT", summonButton, "BOTTOMLEFT", 0, -disclosureGap)
+    hostileButton = SettingsDisclosure(names, "Hostile Creatures", insideWidth, hostile, Layout)
+    hostile:SetPoint("TOPLEFT", hostileButton, "BOTTOMLEFT", 0, -disclosureGap)
+    Layout()
     return page
 end
 

@@ -145,6 +145,7 @@ local RETENTION_DEFAULTS = {
     raid = { days = 30, enabled = false },
     whisper = { seconds = 30 },
     target = { hours = 6 },
+    enemy = { days = 1 },
     manual = { days = 30, enabled = false },
     avoid = { days = 30, enabled = false },
     generalChat = { minutes = 1 },
@@ -161,7 +162,10 @@ local DEFAULT_SETTINGS = {
     mapLocationCategories = {},
     mapSightingSeconds = 60,
     knownOnlyNameplates = false,
-    nameplatesClickable = true,
+    hostileCreatureNameMode = "default",
+    hostileCreatureHealthBarMode = "default",
+    hostileCreatureColorMode = "default",
+    hostileCreatureNameColor = {1, 0.35, 0.28},
     namesOnlyNameplates = false, -- Legacy preference, retained for upgrades.
     nameDisplayMode = "full",
     showGuildInNamesOnly = false,
@@ -174,6 +178,8 @@ local DEFAULT_SETTINGS = {
     trackTrades = true,
     trackGuild = true,
     trackTargets = true,
+    trackEnemyPlayers = false,
+    trackRivals = true,
     trackManual = true,
     trackAvoid = true,
     trackGeneralChat = false,
@@ -210,16 +216,28 @@ function ns.IsHealthBarMode(mode)
     return mode == "always" or mode == "combat" or mode == "never"
 end
 
+function ns.IsHostileCreatureNameMode(mode)
+    return mode == "default" or mode == "show" or mode == "hide"
+end
+
 function ns.FillKnownPlayersSettingsDefaults(settings)
     settings.nameplateFilterMethod = nil
     settings.playerNameplateFilterMethod = nil
     if type(settings.showChatBadges) ~= "boolean" then settings.showChatBadges = true end
     if not ns.IsChatBadgeMessageMode(settings.chatBadgeMessageMode) then
         local clickable = settings.chatBadgesClickable
-        if type(clickable) ~= "boolean" then clickable = settings.nameplatesClickable ~= false end
-        settings.chatBadgeMessageMode = clickable and "click" or "off"
+        if type(clickable) ~= "boolean" then clickable = settings.nameplatesClickable end
+        if type(clickable) == "boolean" then
+            settings.chatBadgeMessageMode = clickable and "click" or "off"
+        else
+            settings.chatBadgeMessageMode = "hover"
+        end
     end
     settings.chatBadgesClickable = nil
+    local legacyClicks = settings.nameplatesClickable ~= false
+    if type(settings.friendlyNameplatesClickable) ~= "boolean" then settings.friendlyNameplatesClickable = legacyClicks end
+    if type(settings.enemyNameplatesClickable) ~= "boolean" then settings.enemyNameplatesClickable = legacyClicks end
+    settings.nameplatesClickable = nil
     if not ns.IsChatBubbleDuration(settings.chatBubbleSeconds) then settings.chatBubbleSeconds = 5 end
     settings.chatMemorySeconds = nil -- Legacy trial setting, superseded by category retention.
     settings.showGuildLocationMinimap = nil
@@ -228,6 +246,15 @@ function ns.FillKnownPlayersSettingsDefaults(settings)
     settings.categoryRetention.inspect = nil
     if not ns.IsHealthBarMode(settings.minionHealthBarMode) then settings.minionHealthBarMode = "default" end
     if not ns.IsHealthBarMode(settings.totemHealthBarMode) then settings.totemHealthBarMode = "default" end
+    if not ns.IsHostileCreatureNameMode(settings.hostileCreatureNameMode) then settings.hostileCreatureNameMode = "default" end
+    if not ns.IsHealthBarMode(settings.hostileCreatureHealthBarMode) then settings.hostileCreatureHealthBarMode = "default" end
+    if settings.hostileCreatureColorMode ~= "custom" then settings.hostileCreatureColorMode = "default" end
+    for channel, default in ipairs(DEFAULT_SETTINGS.hostileCreatureNameColor) do
+        local value = settings.hostileCreatureNameColor[channel]
+        if type(value) ~= "number" or not (value >= 0 and value <= 1) then
+            settings.hostileCreatureNameColor[channel] = default
+        end
+    end
 end
 
 function ns.InitializeDatabase()
@@ -287,6 +314,7 @@ function ns.InitializeDatabase()
     -- Guild and linked alts follow their underlying relationship.
     KnownPlayersSettings.categoryRetention.guild = nil
     KnownPlayersSettings.categoryRetention.associated = nil
+    KnownPlayersSettings.categoryRetention.rival = nil
 end
 
 -- Preserve existing SavedVariables keys. Identify players by GUID when available,
@@ -966,7 +994,7 @@ local function PrunePlayerRecords(players, retentionByCategory, now)
     for key, record in pairs(players) do
         if type(record) == "table" and type(record.categories) == "table" and not record.favorite then
             local previouslyRemoved = removed
-            local expiredChat = false
+            local keepDetails = false
             local categoryLastSeen = type(record.categoryLastSeen) == "table" and record.categoryLastSeen
             local categoryFirstSeen = type(record.categoryFirstSeen) == "table" and record.categoryFirstSeen
             for category, present in pairs(record.categories) do
@@ -975,7 +1003,9 @@ local function PrunePlayerRecords(players, retentionByCategory, now)
                     local stamp = (categoryLastSeen and categoryLastSeen[category]) or record.lastSeen
                     if type(stamp) == "number" and stamp <= cutoff then
                         local definition = ns.PlayerCategoryByKey[category]
-                        if category == "whisper" or (definition and definition.publicChat) then expiredChat = true end
+                        if category == "whisper" or category == "enemy" or (definition and definition.publicChat) then
+                            keepDetails = true
+                        end
                         record.categories[category] = nil
                         ClearEncounterKind(record, category)
                         if categoryLastSeen then categoryLastSeen[category] = nil end
@@ -986,7 +1016,7 @@ local function PrunePlayerRecords(players, retentionByCategory, now)
             end
             if removed > previouslyRemoved and not next(record.categories)
                 and not ns.HasStoredPlayerCategory(record) and not record.preservedGuildDetails then
-                if expiredChat and HasPersonalDetails(record) then
+                if keepDetails and HasPersonalDetails(record) then
                     MarkPlayerCategory(record, "manual", now)
                 else
                     players[key] = nil
@@ -1064,7 +1094,8 @@ local function RemovePlayerCategory(key, category, preserveFavorites, undo)
     if definition and definition.publicChat and ns.ClearRecentChatMessages then
         ns.ClearRecentChatMessages(record.guid, category)
     end
-    local preserveDetails = (category == "avoid" or (definition and definition.publicChat)) and HasPersonalDetails(record)
+    local preserveDetails = (category == "avoid" or category == "enemy" or category == "rival"
+        or (definition and definition.publicChat)) and HasPersonalDetails(record)
     if (preserveDetails or (preserveFavorites and record.favorite)) and not ns.HasPlayerCategory(record) then
         MarkPlayerCategory(record, "manual", preserveDetails and time() or record.lastSeen or time())
     end

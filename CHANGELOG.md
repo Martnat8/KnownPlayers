@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-06
+
 - Expand About KnownPlayers into an in-game guide to tracking, lists, nameplates, chat badges, and maps.
 - Let players drag the About KnownPlayers window.
 - Give Whisper the full Player Lists retention menu, including longer presets, Forever, and custom durations.

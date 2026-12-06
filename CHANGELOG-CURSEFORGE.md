@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-06
+
 - Expanded the About page with feature descriptions and made its window movable.
 - Added longer timers, Forever, and custom durations for Whisper.
 

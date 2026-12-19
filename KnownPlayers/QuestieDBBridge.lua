@@ -1,6 +1,13 @@
 local addonName, ns = ...
 
--- NPC classifications come exclusively from QuestieDB's public API (contract 4).
+if GetLibQuestieDB then
+    ns.LibQuestieDB = GetLibQuestieDB(6, addonName)
+else
+    -- QuestieDB versions before 1.1.12 only expose the global.
+    ns.LibQuestieDB = _G.LibQuestieDB
+end
+
+-- NPC classifications use QuestieDB's public API introduced in contract 4.
 -- QuestieDB is separately installed and its database is never redistributed
 -- or written into KnownPlayers SavedVariables.
 local provider
@@ -19,13 +26,12 @@ local function HasBit(value, flag)
 end
 
 local function ResolveProvider()
-    local lib = LibQuestieDB
+    local lib = ns.LibQuestieDB
     if provider and provider.lib == lib then return provider end
     if provider then
         provider = nil
         servicesCache = {}
     end
-    -- Do not cache absence: an optional addon could load later in the session.
     if type(lib) ~= "table" then
         providerStatus = "QuestieDB not connected - automatic NPC categories unavailable"
         return nil

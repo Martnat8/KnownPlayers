@@ -164,6 +164,41 @@ C_NamePlateManager = {
     SetNamePlateHitTestInsets = function(plateType, ...) hitTestInsets[plateType] = {...} end,
 }
 
+do
+    local lib = {
+        RequireContract = function(contract) return contract == 4 end,
+        Npc = {GetAll = function() return {1} end},
+        Enum = {npcFlags = {VENDOR = 1}},
+    }
+    local function LoadBridge(env)
+        env._G = env
+        setmetatable(env, {__index = _G})
+        local bridge = {}
+        setfenv(assert(loadfile(addon .. "/QuestieDBBridge.lua")), env)(addon, bridge)
+        return bridge
+    end
+
+    local requests = 0
+    local function RequestContract(contract, name)
+        requests = requests + 1
+        assert(contract == 6 and name == addon, "Request QuestieDB contract 6 with the addon name")
+    end
+    local modern = LoadBridge({GetLibQuestieDB = function(contract, name)
+        RequestContract(contract, name)
+        return lib
+    end})
+    assert(requests == 1 and modern.LibQuestieDB == lib, "Request the modern library during startup")
+    assert(modern.IsQuestieDBConnected())
+    assert(modern.GetNPCServiceInfo(1).vendor and requests == 1, "Request the modern library only once")
+
+    local refused = LoadBridge({LibQuestieDB = lib, GetLibQuestieDB = RequestContract})
+    assert(not refused.IsQuestieDBConnected() and not refused.GetNPCServiceInfo(1) and requests == 2,
+        "Do not use the legacy global when QuestieDB refuses the contract")
+
+    local legacy = LoadBridge({LibQuestieDB = lib})
+    assert(legacy.LibQuestieDB == lib and legacy.GetNPCServiceInfo(1).vendor)
+end
+
 local ns = {}
 for _, path in ipairs(entries) do
     if path:match("%.lua$") then
@@ -629,15 +664,15 @@ do
 
     assert(viewList and viewList.topRightTarget == remembered)
     assert(sourceStatus:GetText() == "QuestieDB |cffff5454not connected|r")
-    local originalQuestieDB = LibQuestieDB
-    LibQuestieDB = {RequireContract = function(contract) return contract == 4 end,
+    local originalQuestieDB = ns.LibQuestieDB
+    ns.LibQuestieDB = {RequireContract = function(contract) return contract == 4 end,
         Npc = {GetAll = function() end}, Enum = {npcFlags = {}}}
     settingsPanel.Tabs[2]:OnClick()
     assert(sourceStatus:GetText() == "QuestieDB |cff59ff73connected|r")
     assert(scrollRectUpdates == 0 and npcPage.OnUpdate)
     npcPage:OnUpdate()
     assert(scrollRectUpdates == 1 and not npcPage.OnUpdate, "Refresh NPC Lists after it opens without mouse input")
-    LibQuestieDB = originalQuestieDB
+    ns.LibQuestieDB = originalQuestieDB
 
     viewList:OnClick()
     local rememberedWindow

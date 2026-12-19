@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Request QuestieDB contract 6 at startup while keeping compatibility with older QuestieDB versions.
+
 ## [0.6.3b0] - 2026-12-06
 
 - Put Guild and Known Battle.net Alts ahead of Manually Remembered in the default Player Lists priority.

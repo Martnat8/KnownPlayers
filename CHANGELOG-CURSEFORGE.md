@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-20
+
 - Show chat bubbles while their badges are visible.
 - Bring an On target bubble back when its nameplate returns to view during the timer.
 - Drag the minimap button to move it and save its position.

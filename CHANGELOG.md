@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-20
+
 - Show each visible speaker's newest remembered message with While badge is visible.
 - Resume the remaining On target bubble duration when the same target's nameplate returns.
 - Let players drag the minimap button around the rim and save its position.

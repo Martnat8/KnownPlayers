@@ -251,7 +251,7 @@ for _, label in ipairs(fontStrings) do
     if label.parent == homePage or label.parent == homeContent then
         assert(value ~= "Version " .. ns.AddonVersion and value ~= "https://github.com/Martnat8/KnownPlayers")
     end
-    if value == "Clickable Nameplates" and label.parent.parent == homeContent then clickSection = label.parent end
+    if value == "Click behavior" and label.parent.parent == homeContent then clickSection = label.parent end
     if value == "Chat Badges" and label.parent.parent == homeContent then chatSection = label.parent end
     if value == "Tracked chat channels" then chatDisclosure = label.parent end
     if label.parent == chatDisclosure and value:match(" selected$") then chatSummary = label end
@@ -699,18 +699,33 @@ local clickDropdowns = {}
 for _, frame in ipairs(frames) do
     if frame.parent == clickSection and frame.menuSetup then clickDropdowns[#clickDropdowns + 1] = frame end
 end
-table.sort(clickDropdowns, function(a, b) return a.topOffset > b.topOffset end)
-assert(#clickDropdowns == 2 and clickDropdowns[1].selectionText() == "WoW default"
-    and clickDropdowns[2].selectionText() == "WoW default")
+table.sort(clickDropdowns, function(a, b)
+    if a.topOffset == b.topOffset then return a.leftOffset < b.leftOffset end
+    return a.topOffset > b.topOffset
+end)
+assert(#clickDropdowns == 6)
+for index = 1, #clickDropdowns, 2 do
+    local outside, inside = clickDropdowns[index], clickDropdowns[index + 1]
+    assert(outside.selectionText() == "WoW default" and inside.selectionText() == "WoW default")
+    assert(outside.topOffset == inside.topOffset and outside.leftOffset == clickDropdowns[1].leftOffset
+        and inside.leftOffset == clickDropdowns[2].leftOffset and outside.leftOffset + outside:GetWidth() < inside.leftOffset)
+end
 assert(hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
-local messageModeDropdown, bubbleDurationDropdown
+local messageModeDropdown, bubbleDurationDropdown, badgeSizeSlider
 for _, frame in ipairs(frames) do
     if frame.parent == chatSection and frame.menuSetup then
         if frame.selectionText() == "On hover" then messageModeDropdown = frame
         elseif frame.selectionText() == "5 seconds" then bubbleDurationDropdown = frame end
     end
+    if frame.parent == chatSection and frame.OnValueChanged then badgeSizeSlider = frame end
 end
 assert(messageModeDropdown.enabled and bubbleDurationDropdown.enabled)
+assert(messageModeDropdown.topOffset == bubbleDurationDropdown.topOffset
+    and messageModeDropdown.leftOffset + messageModeDropdown:GetWidth() < bubbleDurationDropdown.leftOffset)
+assert(badgeSizeSlider.enabled and badgeSizeSlider.minimum == 50 and badgeSizeSlider.maximum == 200
+    and badgeSizeSlider.value == 100 and badgeSizeSlider.leftOffset + badgeSizeSlider:GetWidth() > bubbleDurationDropdown.leftOffset)
+badgeSizeSlider:SetValue(150)
+assert(KnownPlayersSettings.chatBadgeSize == 150)
 local function Choose(dropdown, text)
     dropdown.menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
         if label == text then select(value) end
@@ -719,20 +734,39 @@ local function Choose(dropdown, text)
 end
 Choose(messageModeDropdown, "On click")
 Choose(clickDropdowns[1], "Click-through")
-assert(not KnownPlayersSettings.friendlyNameplatesClickable and KnownPlayersSettings.enemyNameplatesClickable)
-assert(hitTestInsets[0][1] > 100 and hitTestInsets[1][4] == 8)
+assert(not KnownPlayersSettings.friendlyPlayerClicksOutOfCombat and KnownPlayersSettings.friendlyPlayerClicksInCombat)
+assert(hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
 Choose(clickDropdowns[2], "Click-through")
+assert(not KnownPlayersSettings.friendlyPlayerClicksInCombat and KnownPlayersSettings.friendlyNPCClicksOutOfCombat)
+assert(hitTestInsets[0][1] == 1)
+Choose(clickDropdowns[3], "Click-through")
+assert(not KnownPlayersSettings.friendlyNPCClicksOutOfCombat and KnownPlayersSettings.friendlyNPCClicksInCombat)
+assert(hitTestInsets[0][1] == 1)
+Choose(clickDropdowns[4], "Click-through")
+assert(not KnownPlayersSettings.friendlyNPCClicksInCombat and hitTestInsets[0][1] > 100)
+Choose(clickDropdowns[5], "Click-through")
+assert(not KnownPlayersSettings.enemyClicksOutOfCombat and KnownPlayersSettings.enemyClicksInCombat)
+assert(hitTestInsets[0][1] > 100 and hitTestInsets[1][4] == 8)
+Choose(clickDropdowns[6], "Click-through")
 assert(hitTestInsets[0][1] > 100 and hitTestInsets[1][4] > 100)
 assert(KnownPlayersSettings.chatBadgeMessageMode == "click")
 Choose(messageModeDropdown, "On hover")
 Choose(bubbleDurationDropdown, "10 seconds")
 assert(KnownPlayersSettings.chatBadgeMessageMode == "hover" and KnownPlayersSettings.chatBubbleSeconds == 10)
+Choose(messageModeDropdown, "On target")
+ns.InitializeDatabase()
+assert(KnownPlayersSettings.chatBadgeMessageMode == "target" and bubbleDurationDropdown.enabled)
+Choose(messageModeDropdown, "While badge is visible")
+ns.InitializeDatabase()
+assert(KnownPlayersSettings.chatBadgeMessageMode == "visible" and not bubbleDurationDropdown.enabled)
 Choose(messageModeDropdown, "Off")
 assert(messageModeDropdown.enabled and not bubbleDurationDropdown.enabled)
+assert(badgeSizeSlider.enabled)
 Choose(messageModeDropdown, "On hover")
 badgeToggle:SetChecked(false)
 badgeToggle:OnClick()
 assert(not KnownPlayersSettings.showChatBadges and not messageModeDropdown.enabled and not bubbleDurationDropdown.enabled)
+assert(not badgeSizeSlider.enabled)
 chatDisclosure:OnClick()
 local yellToggle = chatRows.yell.tracking
 yellToggle:SetChecked(true)
@@ -745,9 +779,11 @@ chatDisclosure:OnClick()
 badgeToggle:SetChecked(true)
 badgeToggle:OnClick()
 assert(KnownPlayersSettings.showChatBadges and messageModeDropdown.enabled and bubbleDurationDropdown.enabled)
-Choose(clickDropdowns[1], "WoW default")
-Choose(clickDropdowns[2], "WoW default")
-assert(KnownPlayersSettings.friendlyNameplatesClickable and KnownPlayersSettings.enemyNameplatesClickable)
+assert(badgeSizeSlider.enabled and badgeSizeSlider.value == 150)
+for _, dropdown in ipairs(clickDropdowns) do Choose(dropdown, "WoW default") end
+assert(KnownPlayersSettings.friendlyPlayerClicksOutOfCombat and KnownPlayersSettings.friendlyPlayerClicksInCombat)
+assert(KnownPlayersSettings.friendlyNPCClicksOutOfCombat and KnownPlayersSettings.friendlyNPCClicksInCombat
+    and KnownPlayersSettings.enemyClicksOutOfCombat and KnownPlayersSettings.enemyClicksInCombat)
 assert(hitTestInsets[0][1] == 1 and hitTestInsets[1][4] == 8)
 assert(KnownPlayersSettings.chatBadgeMessageMode == "hover" and KnownPlayersSettings.chatBubbleSeconds == 10)
 
@@ -858,7 +894,8 @@ bubbleToggle:OnClick()
 assert(not KnownPlayersSettings.showGuildLocationWorldMap)
 local mapListToggles, listsDisclosure, listsBox, listsSummary = WorldMapListToggles(bubbleToggle.parent)
 assert(not listsBox:IsShown() and listsSummary:GetText() == "6 of 9 selected")
-assert(minimapToggle.topOffset > bubbleToggle.topOffset and bubbleToggle.topOffset > mapMemoryDropdown.topOffset)
+assert(minimapToggle.topOffset == bubbleToggle.topOffset and bubbleToggle.topOffset > mapMemoryDropdown.topOffset
+    and minimapToggle.leftOffset < bubbleToggle.leftOffset)
 listsDisclosure:OnClick()
 assert(listsBox:IsShown() and homeContent:GetHeight() > collapsedHeight)
 CheckSettingsLayout(0)
@@ -873,9 +910,9 @@ listsDisclosure:OnClick()
 assert(not listsBox:IsShown() and homeContent:GetHeight() == collapsedHeight)
 assert(mapListToggles.Trade:GetChecked() and listsSummary:GetText() == "7 of 9 selected")
 assert(mapMemoryDropdown and mapMemoryDropdown.selectionText() == "1 minute")
-assert(mapMemoryDropdown.leftOffset == messageModeDropdown.leftOffset
-    and messageModeDropdown.leftOffset == bubbleDurationDropdown.leftOffset
-    and mapMemoryDropdown:GetWidth() == bubbleDurationDropdown:GetWidth())
+assert(minimapToggle.leftOffset == messageModeDropdown.leftOffset
+    and bubbleToggle.leftOffset == bubbleDurationDropdown.leftOffset
+    and mapMemoryDropdown.leftOffset > minimapToggle.leftOffset)
 mapMemoryDropdown.menuSetup(nil, {CreateRadio = function(_, label, _, select, value)
     if label == "5 minutes" then select(value) end
 end})
@@ -887,8 +924,11 @@ local launcher
 for _, frame in ipairs(frames) do
     if frame.name == "KnownPlayersMinimapButton" then launcher = frame end
 end
-assert(launcher and launcher.parent == Minimap and launcher.centerTarget == Minimap
-    and launcher.centerX == -0.43 * Minimap:GetWidth() and launcher.centerY == -0.27 * Minimap:GetHeight())
+assert(launcher and launcher.parent == Minimap and launcher.centerTarget == Minimap and launcher.dragButton == "LeftButton"
+    and launcher.centerX < 0 and launcher.centerY < 0)
+function launcher:GetPoint() return "CENTER", self.centerTarget end
+function Minimap:GetCenter() return 200, 100 end
+function Minimap:GetEffectiveScale() return 2 end
 local tooltipLines = {}
 GameTooltip = {SetOwner = Noop, SetText = Noop, Show = Noop, AddLine = function(_, line)
     tooltipLines[#tooltipLines + 1] = line
@@ -898,7 +938,8 @@ local reads = positionReads
 launcher:OnEnter()
 assert(tooltipLines[1] == "Next Zone · Next Subzone"
     and tooltipLines[2] == "Map coordinates 25.0, 50.0"
-    and tooltipLines[3] == "Click to open the KnownPlayers window." and positionReads == reads + 1)
+    and tooltipLines[3] == "Click to open the KnownPlayers window."
+    and tooltipLines[4] == "Drag to move around the minimap." and positionReads == reads + 1)
 local restricted = {}
 canaccessvalue = function(value) return value ~= restricted end
 subzone, mapY = "", restricted
@@ -907,6 +948,25 @@ launcher:OnEnter()
 assert(tooltipLines[1] == "Next Zone" and tooltipLines[2] == "Click to open the KnownPlayers window.")
 canaccessvalue = nil
 GameTooltip = nil
+local defaultAngle = KnownPlayersSettings.minimapButtonAngle
+cursorX, cursorY = 560, 200
+launcher:OnDragStart()
+assert(launcher.dragging and launcher.centerX == Minimap:GetWidth() / 2 and launcher.centerY == 0)
+cursorX, cursorY = 400, 320
+launcher:OnUpdate()
+launcher:OnDragStop()
+assert(not launcher.dragging and not launcher.OnUpdate and KnownPlayersSettings.minimapButtonAngle == 90)
+assert(math.abs(launcher.centerX) < 0.001 and launcher.centerY == Minimap:GetHeight() / 2)
+local collector = NewWidget()
+launcher.parent = collector
+launcher:OnDragStart()
+assert(not launcher.dragging, "The minimap launcher must leave a button collector's layout alone")
+KnownPlayersSettings.minimapButtonAngle = defaultAngle
+ns.RefreshMinimapButton()
+assert(launcher.centerY == Minimap:GetHeight() / 2)
+launcher.parent = Minimap
+ns.RefreshMinimapButton()
+assert(launcher.centerX < 0 and launcher.centerY < 0)
 UIParent:SetHeight(1200)
 launcher:OnClick()
 local settingsWindow

@@ -948,7 +948,7 @@ do
     local unit = "nameplateSpeaker"
     Bind(plate, frame, unit, speaker)
     plates = {plate}
-    local buttons, bubble, linkMessages = {}, nil, nil
+    local buttons, bubbles, bubble, linkMessages = {}, {}, nil, nil
     local originalCreateFrame, originalTime, originalUIParent = CreateFrame, time, UIParent
     local originalSetItemRef, opened = SetItemRef, {}
     SetItemRef = function(link, text, button)
@@ -981,6 +981,7 @@ do
             function widget:Clear() self.text = nil end
         else
             bubble = widget
+            bubbles[#bubbles + 1] = widget
             function widget:SetClampedToScreen() end
             function widget:SetBackdrop() end
             function widget:SetBackdropColor() end
@@ -999,16 +1000,17 @@ do
     end
     local tradeText = "Trade |cnIQ2:|Hitem:1:0::-5|h[Sample]|h|r and |Hitem:2|h|cffa335ee[Another]|r|h"
     local generalText = "General line"
+    local generalOrder = 1
     ns.GetRecentChatMessage = function(guid, category)
         if guid ~= speaker.guid or now >= expires then return end
-        if category == "tradeChat" then return tradeText, expires end
-        if category == "generalChat" then return generalText, expires end
+        if category == "tradeChat" then return tradeText, expires, 2 end
+        if category == "generalChat" then return generalText, expires, generalOrder end
     end
     ns.FindDirectRecord = function(_, guid)
         if guid == speaker.guid then return record end
     end
     KnownPlayersSettings.knownOnlyNameplates = false
-    KnownPlayersSettings.friendlyNameplatesClickable = false
+    KnownPlayersSettings.friendlyPlayerClicksOutOfCombat = false
     KnownPlayersSettings.chatBadgeMessageMode = "click"
     KnownPlayersSettings.trackGeneralChat, KnownPlayersSettings.trackTradeChat, KnownPlayersSettings.trackYells = true, true, true
     ns.RefreshKnownNameplates()
@@ -1025,6 +1027,14 @@ do
     Tick()
     Approx(general.scale, 0.8, "root badge follows the plate scale")
     Approx(general.alpha, 0.5, "root badge follows the plate fade")
+    local defaultSize = general.width
+    KnownPlayersSettings.chatBadgeSize = 150
+    ns.RefreshKnownNameplates()
+    Approx(general.width, defaultSize * 1.5, "badge size scales the icon and its click area")
+    Approx(trade.width, general.width, "the size applies to every badge")
+    KnownPlayersSettings.chatBadgeSize = 100
+    ns.RefreshKnownNameplates()
+    Approx(general.width, defaultSize, "100 percent restores the standard relative size")
     trade:OnClick()
     assert(bubble.shown and bubble.anchor == label and bubble.body.text == "Trade [Sample] and [Another]")
     assert(not bubble.mouseEnabled and not bubble.body.shown and linkMessages.shown and linkMessages.hyperlinksEnabled)
@@ -1071,7 +1081,7 @@ do
     assert(general.relativePoint == "LEFT" and trade.relativePoint == "RIGHT")
 
     KnownPlayersSettings.trackGeneralChat = true
-    KnownPlayersSettings.friendlyNameplatesClickable = true
+    KnownPlayersSettings.friendlyPlayerClicksOutOfCombat = true
     KnownPlayersSettings.chatBadgeMessageMode = "off"
     ns.RefreshKnownNameplates()
     assert(general.shown and not general.mouseEnabled)
@@ -1079,7 +1089,7 @@ do
     assert(not bubble.shown)
     KnownPlayersSettings.chatBadgeMessageMode = "hover"
     KnownPlayersSettings.chatBubbleSeconds = 10
-    KnownPlayersSettings.friendlyNameplatesClickable = false
+    KnownPlayersSettings.friendlyPlayerClicksOutOfCombat = false
     ns.RefreshKnownNameplates()
     assert(not general.mouseEnabled and general.motionEnabled)
     general:OnClick()
@@ -1107,8 +1117,56 @@ do
     assert(label.shown and not general.shown and not trade.shown and not bubble.shown)
     assert(KnownPlayersSettings.trackGeneralChat and KnownPlayersSettings.trackYells)
     KnownPlayersSettings.showChatBadges = true
-    KnownPlayersSettings.chatBadgeMessageMode = "click"
     KnownPlayersSettings.chatBubbleSeconds = 5
+
+    local originalIsUnit, originalGetSelected = UnitIsUnit, C_NamePlate.GetNamePlateForUnit
+    local originalTarget, selectedPlate = units.target, nil
+    UnitIsUnit = function(a, b) return a == b or (units[a] ~= nil and units[a] == units[b]) end
+    C_NamePlate.GetNamePlateForUnit = function() return selectedPlate end
+    KnownPlayersSettings.chatBadgeMessageMode = "target"
+    KnownPlayersSettings.knownOnlyNameplates = false
+    KnownPlayersSettings.trackTradeChat = true
+    plates = {}
+    units.target = speaker
+    ns.OnNameplateTargetChanged()
+    assert(not bubble.shown, "Wait for the selected player's nameplate")
+    selectedPlate = plate
+    Tick(0.1)
+    assert(bubble.shown and bubble.body.text == "Trade [Sample] and [Another]")
+    assert(not general.mouseEnabled and not general.motionEnabled and linkMessages.shown)
+    linkMessages:OnHyperlinkClick("item:1:0::-5", "ignored", "LeftButton")
+    assert(#opened == 2, "Item links work in a target bubble")
+    now = 132
+    behind[unit] = true
+    Event("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", unit, true)
+    assert(not bubble.shown, "Hide the selected player's bubble when their nameplate goes behind the camera")
+    behind[unit] = false
+    Event("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", unit, false)
+    assert(bubble.shown, "Show the bubble again for the same target")
+    selectedPlate = nil
+    Event("NAME_PLATE_UNIT_REMOVED", unit)
+    assert(not bubble.shown)
+    now, selectedPlate = 134, plate
+    Event("NAME_PLATE_UNIT_ADDED", unit)
+    assert(bubble.shown, "The timer also survives a nameplate being removed and added again")
+    now = 135
+    Tick()
+    ns.RefreshKnownNameplates()
+    assert(not bubble.shown, "A target bubble expires without reopening on refresh")
+    units.target = nil
+    ns.OnNameplateTargetChanged()
+    generalOrder = 3
+    units.target = speaker
+    ns.OnNameplateTargetChanged()
+    assert(bubble.shown and bubble.body.text == "General line", "Reselecting shows the latest message")
+    units.target = {name = "Different Player", player = true, guid = "Player-Chat-2"}
+    ns.OnNameplateTargetChanged()
+    assert(not bubble.shown, "Changing targets closes the previous bubble")
+    UnitIsUnit, C_NamePlate.GetNamePlateForUnit, units.target = originalIsUnit, originalGetSelected, originalTarget
+    plates = {plate}
+    KnownPlayersSettings.chatBadgeMessageMode = "click"
+    KnownPlayersSettings.knownOnlyNameplates = true
+    KnownPlayersSettings.trackTradeChat = false
 
     local originalIsKnown = ns.IsKnownOrAssociated
     KnownPlayersSettings.trackYells = false
@@ -1123,11 +1181,52 @@ do
     assert(not general.shown and not trade.shown and not bubble.shown)
     ns.IsKnownOrAssociated = originalIsKnown
 
+    local otherPlate, otherFrame = Plate(), UnitFrame()
+    local other = {name = "Another Speaker", player = true, guid = "Player-Chat-Other"}
+    Bind(otherPlate, otherFrame, "nameplateOtherSpeaker", other)
+    plates = {plate, otherPlate}
+    KnownPlayersSettings.knownOnlyNameplates = false
+    KnownPlayersSettings.trackTradeChat = true
+    KnownPlayersSettings.chatBadgeMessageMode = "visible"
+    record.categories = {generalChat = true, tradeChat = true}
+    local otherRecord = {categories = {generalChat = true}}
+    ns.FindDirectRecord = function(_, guid) return guid == speaker.guid and record or otherRecord end
+    ns.GetRecentChatMessage = function(guid, category)
+        if guid == speaker.guid and category == "tradeChat" and now < 149 then return "Newest line", 149, 10 end
+        if guid == speaker.guid and category == "generalChat" and now < 150 then return "Older line", 150, 9 end
+        if guid == other.guid and category == "generalChat" and now < 152 then return "Other line", 152, 11 end
+    end
+    ns.RefreshKnownNameplates()
+    local speakerBubble, otherBubble
+    for _, shownBubble in ipairs(bubbles) do
+        if shownBubble.anchor == label then speakerBubble = shownBubble end
+        if shownBubble.anchor == otherPlate.labels[1] then otherBubble = shownBubble end
+    end
+    assert(speakerBubble and speakerBubble.shown and speakerBubble.body.text == "Newest line")
+    assert(otherBubble and otherBubble.shown and otherBubble.body.text == "Other line")
+    behind[unit] = true
+    Event("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", unit, true)
+    assert(not speakerBubble.shown and otherBubble.shown)
+    now, behind[unit] = 148, false
+    Event("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", unit, false)
+    assert(speakerBubble.shown and speakerBubble.body.text == "Newest line", "Visible bubbles outlast Bubble duration")
+    now = 149
+    Tick()
+    assert(speakerBubble.shown and speakerBubble.body.text == "Older line")
+    now = 150
+    Tick()
+    assert(not speakerBubble.shown and otherBubble.shown)
+    now = 152
+    Tick()
+    assert(not otherBubble.shown)
+    Event("NAME_PLATE_UNIT_REMOVED", "nameplateOtherSpeaker")
+    plates = {plate}
+
     Bind(plate, frame, unit, {name = "Unmarked Player", player = true})
     KnownPlayersSettings.knownOnlyNameplates = false
     ns.RefreshKnownNameplates()
     assert(not label.shown and not bubble.shown and frame.alpha == 1 and frame.name.alpha == 1)
-    KnownPlayersSettings.trackGeneralChat, KnownPlayersSettings.trackYells = false, false
+    KnownPlayersSettings.trackGeneralChat, KnownPlayersSettings.trackYells, KnownPlayersSettings.trackTradeChat = false, false, false
     ns.FindDirectRecord, ns.GetRecentChatMessage = nil, nil
     CreateFrame, time, UIParent = originalCreateFrame, originalTime, originalUIParent
     SetItemRef = originalSetItemRef
@@ -1250,33 +1349,139 @@ do
         hitTestInsets[plateType] = insets
         writes = writes + 1
     end
-    KnownPlayersSettings.friendlyNameplatesClickable, KnownPlayersSettings.enemyNameplatesClickable = true, true
-    assert(not ns.SetNameplatesClickable("enemy", false) and KnownPlayersSettings.enemyNameplatesClickable)
+    KnownPlayersSettings.friendlyNPCClicksOutOfCombat, KnownPlayersSettings.friendlyNPCClicksInCombat = true, true
+    KnownPlayersSettings.enemyClicksOutOfCombat, KnownPlayersSettings.enemyClicksInCombat = true, true
+    KnownPlayersSettings.friendlyPlayerClicksOutOfCombat = true
+    KnownPlayersSettings.friendlyPlayerClicksInCombat = true
+    assert(ns.SetNameplatesClickable("enemy", false, false))
+    assert(not ns.SetNameplatesClickable("enemy", true, false) and KnownPlayersSettings.enemyClicksInCombat)
     assert(hitTestInsets[0][1] == 1 and hitTestInsets[1][1] == 5 and not KnownPlayersSettings.nameplateClickInsetsBackup)
 
     clampEnemy, combat = false, true
     local beforeCombat = writes
-    assert(not ns.SetNameplatesClickable("friendly", false) and writes == beforeCombat
-        and KnownPlayersSettings.friendlyNameplatesClickable)
+    assert(not ns.SetNameplatesClickable("friendlyNPC", false, false) and writes == beforeCombat
+        and KnownPlayersSettings.friendlyNPCClicksOutOfCombat)
     combat = false
-    assert(ns.SetNameplatesClickable("friendly", false))
-    assert(not KnownPlayersSettings.friendlyNameplatesClickable and KnownPlayersSettings.enemyNameplatesClickable)
+    assert(ns.SetNameplatesClickable("friendlyPlayer", false, false))
+    assert(ns.SetNameplatesClickable("friendlyPlayer", true, false))
+    assert(hitTestInsets[0][1] == 1, "player-only click-through must leave the global friendly inset untouched")
+    assert(ns.SetNameplatesClickable("friendlyNPC", false, false))
+    assert(hitTestInsets[0][1] == 1, "mixed friendly NPC preferences use per-plate clicks")
+    assert(ns.SetNameplatesClickable("friendlyNPC", true, false))
+    assert(not KnownPlayersSettings.friendlyNPCClicksInCombat and KnownPlayersSettings.enemyClicksInCombat)
     assert(hitTestInsets[0][1] == roundedInset and hitTestInsets[1][4] == 8)
-    assert(ns.SetNameplatesClickable("enemy", false))
+    assert(ns.SetNameplatesClickable("enemy", true, false))
     assert(hitTestInsets[0][1] == roundedInset and hitTestInsets[1][4] == roundedInset)
     hitTestInsets[0] = {11, 12, 13, 14}
-    assert(ns.SetNameplatesClickable("friendly", true) and hitTestInsets[1][4] == roundedInset)
-    assert(ns.SetNameplatesClickable("enemy", true))
+    assert(ns.SetNameplatesClickable("friendlyNPC", true, true) and hitTestInsets[1][4] == roundedInset)
+    assert(ns.SetNameplatesClickable("enemy", true, true))
     assert(hitTestInsets[0][1] == 11 and hitTestInsets[1][4] == 8, "preserve an externally changed hit area")
 
     plates = {}
-    KnownPlayersSettings.friendlyNameplatesClickable, KnownPlayersSettings.enemyNameplatesClickable = false, false
+    KnownPlayersSettings.friendlyNPCClicksOutOfCombat, KnownPlayersSettings.friendlyNPCClicksInCombat = false, false
+    KnownPlayersSettings.enemyClicksOutOfCombat, KnownPlayersSettings.enemyClicksInCombat = false, false
     Event("PLAYER_ENTERING_WORLD")
     assert(hitTestInsets[0][1] > 100 and hitTestInsets[1][4] > 100)
     Event("PLAYER_LOGOUT")
     assert(hitTestInsets[0][1] == 11 and hitTestInsets[1][4] == 8)
-    assert(not KnownPlayersSettings.friendlyNameplatesClickable and not KnownPlayersSettings.enemyNameplatesClickable
+    assert(not KnownPlayersSettings.friendlyNPCClicksInCombat and not KnownPlayersSettings.enemyClicksInCombat
         and not KnownPlayersSettings.nameplateClickInsetsBackup)
+end
+
+-- Combat changes the addon-owned click area without writing to a locked plate.
+do
+    local createFrame, isFriend = CreateFrame, UnitIsFriend
+    local settings = KnownPlayersSettings
+    settings.friendlyNPCClicksOutOfCombat, settings.friendlyNPCClicksInCombat = true, true
+    settings.enemyClicksOutOfCombat, settings.enemyClicksInCombat = true, true
+    settings.friendlyPlayerClicksOutOfCombat, settings.friendlyPlayerClicksInCombat = true, false
+
+    CreateFrame = function(_, _, parent)
+        local proxy = {parent = parent}
+        function proxy:ClearAllPoints() self.points = {} end
+        function proxy:SetPoint(point, relativeTo, relativePoint, offsetX, offsetY)
+            self.points[point] = {relativeTo, relativePoint, offsetX, offsetY}
+        end
+        return proxy
+    end
+    UnitIsFriend = function(_, unit) return units[unit].friendly == true end
+
+    local function ClickPlate(unit, isPlayer, friendly)
+        local plate, frame = Plate(), UnitFrame()
+        local native = {
+            {point = "TOPLEFT", relativeTo = frame.name, relativePoint = "TOPLEFT", offsetX = -5, offsetY = 2},
+            {point = "BOTTOMRIGHT", relativeTo = frame.healthBar, relativePoint = "BOTTOMRIGHT", offsetX = 4, offsetY = -2},
+        }
+        plate.hitPoints = native
+        function plate:CanChangeHitTestPoints() return not combat or self.justAssigned == true end
+        function plate:GetHitTestPoints() return self.hitPoints end
+        function plate:SetHitTestPoints(points)
+            assert(self:CanChangeHitTestPoints(), "protected hit-test write during combat")
+            self.hitPoints = points
+        end
+        function plate:SetAllHitTestPoints(proxy) self:SetHitTestPoints({{relativeTo = proxy}}) end
+        Bind(plate, frame, unit, {name = "Test Plate", player = isPlayer, friendly = friendly})
+        return plate, native
+    end
+
+    local player, original = ClickPlate("nameplate91", true, true)
+    local npc, npcPoints = ClickPlate("nameplate92", false, true)
+    local enemy, enemyPoints = ClickPlate("nameplate93", true, false)
+    plates = {player, npc, enemy}
+    Event("PLAYER_ENTERING_WORLD")
+    local proxy = player.hitPoints[1].relativeTo
+    assert(proxy.parent == player and proxy.points.TOPLEFT[1] == original[1].relativeTo)
+
+    combat = true
+    Event("PLAYER_REGEN_DISABLED")
+    assert(player.hitPoints[1].relativeTo == proxy and proxy.points.TOPLEFT[1] == player
+        and proxy.points.BOTTOMRIGHT[2] == "TOPLEFT", "prebound click area should collapse in combat")
+    assert(npc.hitPoints == npcPoints and enemy.hitPoints == enemyPoints)
+
+    local fresh, freshPoints = ClickPlate("nameplate94", true, true)
+    local getPlate = C_NamePlate.GetNamePlateForUnit
+    C_NamePlate.GetNamePlateForUnit = function(unit) if unit == "nameplate94" then return fresh end end
+    fresh.justAssigned = true
+    Event("NAME_PLATE_UNIT_ADDED", "nameplate94")
+    fresh.justAssigned = false
+    C_NamePlate.GetNamePlateForUnit = getPlate
+    assert(fresh.hitPoints[1].relativeTo.points.TOPLEFT[1] == fresh, "apply click-through to a newly assigned combat plate")
+
+    combat = false
+    Event("PLAYER_REGEN_ENABLED")
+    Event("NAME_PLATE_UNIT_REMOVED", "nameplate94")
+    assert(fresh.hitPoints == freshPoints, "restore the native area when a plate is released")
+    assert(proxy.points.TOPLEFT[1] == original[1].relativeTo and proxy.points.BOTTOMRIGHT[3] == 4)
+    local enemyNPC, enemyNPCPoints = ClickPlate("nameplate95", false, false)
+    plates[#plates + 1] = enemyNPC
+    assert(ns.SetNameplatesClickable("enemy", true, false))
+    local enemyProxy = enemy.hitPoints[1].relativeTo
+    local enemyNPCProxy = enemyNPC.hitPoints[1].relativeTo
+    assert(enemyProxy.points.TOPLEFT[1] == enemyPoints[1].relativeTo
+        and enemyNPCProxy.points.TOPLEFT[1] == enemyNPCPoints[1].relativeTo)
+    assert(ns.SetNameplatesClickable("friendlyNPC", true, false))
+    local npcProxy = npc.hitPoints[1].relativeTo
+    assert(npcProxy.points.TOPLEFT[1] == npcPoints[1].relativeTo)
+    assert(ns.SetNameplatesClickable("friendlyPlayer", false, false) and proxy.points.TOPLEFT[1] == player)
+    assert(ns.SetNameplatesClickable("friendlyPlayer", true, true))
+    combat = true
+    Event("PLAYER_REGEN_DISABLED")
+    assert(proxy.points.BOTTOMRIGHT[1] == original[2].relativeTo, "combat can also restore clicks")
+    assert(enemyProxy.points.TOPLEFT[1] == enemy and enemyNPCProxy.points.TOPLEFT[1] == enemyNPC
+        and npcProxy.points.TOPLEFT[1] == npc, "friendly NPC and enemy clicks can switch independently of friendly players")
+    combat = false
+    Event("PLAYER_REGEN_ENABLED")
+    assert(enemyProxy.points.TOPLEFT[1] == enemyPoints[1].relativeTo
+        and enemyNPCProxy.points.TOPLEFT[1] == enemyNPCPoints[1].relativeTo
+        and npcProxy.points.TOPLEFT[1] == npcPoints[1].relativeTo)
+    assert(ns.SetNameplatesClickable("friendlyPlayer", false, true) and player.hitPoints == original)
+    assert(ns.SetNameplatesClickable("friendlyNPC", true, true) and npc.hitPoints == npcPoints)
+    assert(ns.SetNameplatesClickable("enemy", true, true)
+        and enemy.hitPoints == enemyPoints and enemyNPC.hitPoints == enemyNPCPoints)
+
+    plates = {}
+    ns.RefreshKnownNameplates()
+    CreateFrame, UnitIsFriend = createFrame, isFriend
 end
 
 print("Nameplate lifecycle, frame hiding, scaling, click areas, and settings restoration checks passed.")

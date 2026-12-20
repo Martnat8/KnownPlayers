@@ -82,38 +82,8 @@ sightingFrame:SetScript("OnEvent", function(_, event, unit)
     end
 end)
 
--- Chat events supply the other player's name as their second argument.
-local function NormalizeChatName(sender, guid, selfRealm)
-    sender = ns.SafeString(sender)
-    if not sender or sender == UNKNOWNOBJECT then
-        return nil
-    end
-
-    local key, _, realm = ns.NormalizePlayerKey(sender)
-    if key then
-        local fullName = not selfRealm and ns.NormalizeForeverPlayerName(sender)
-        if fullName then return fullName end
-        return key, realm
-    end
-
-    -- A less common realm suffix can still be resolved from an exact saved key.
-    local saved = ns.GetPlayer(sender)
-    if saved then
-        realm = ns.SafeString(saved.realm)
-        -- A different event GUID rules out the saved player, but the exact
-        -- key still identifies the realm that the client supplied.
-        local qualified, _, qualifiedRealm = ns.NormalizePlayerKey(sender, realm)
-        if guid and qualified then return qualified, qualifiedRealm end
-        local matched, ambiguous = ns.FindDirectKeyByName(sender, guid, realm)
-        if ambiguous then return nil end
-        if matched == sender then return sender, realm end
-    end
-    key, _, realm = ns.PlayerKeyFromName(sender)
-    if key and selfRealm then return ns.NormalizePlayerKey(key .. "-" .. selfRealm, selfRealm), selfRealm end
-    return key, realm
-end
-
 local recentChat = {} -- Session-only, keyed by character GUID and public chat category.
+local recentChatSequence = 0
 
 local function MessageExpiry(message, category)
     local duration = ns.GetCategoryRetentionSeconds(category)
@@ -142,7 +112,7 @@ function ns.GetRecentChatMessage(guid, category)
     local message = messages and messages[category]
     if message then
         local expires = MessageExpiry(message, category)
-        if expires > time() and ns.CategoryTrackingEnabled(category) then return message.text, expires end
+        if expires > time() and ns.CategoryTrackingEnabled(category) then return message.text, expires, message.sequence end
     end
 end
 
@@ -175,7 +145,7 @@ chatFrame:SetScript("OnEvent", function(_, event, ...)
     if category ~= "whisper" and not guid then return end
 
     local selfKey, _, selfRealm = ns.PlayerKeyFromUnit("player")
-    local key, realm = NormalizeChatName(select(2, ...), guid, selfRealm)
+    local key, realm = ns.NormalizeChatPlayerName(select(2, ...), guid, selfRealm)
     if not key then
         return
     end
@@ -192,7 +162,8 @@ chatFrame:SetScript("OnEvent", function(_, event, ...)
         if text then
             local messages = recentChat[guid] or {}
             recentChat[guid] = messages
-            messages[category] = {text = text, received = time()}
+            recentChatSequence = recentChatSequence + 1
+            messages[category] = {text = text, received = time(), sequence = recentChatSequence}
         end
     end
 end)

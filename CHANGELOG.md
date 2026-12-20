@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Show each visible speaker's newest remembered message with While badge is visible.
+- Resume the remaining On target bubble duration when the same target's nameplate returns.
+- Let players drag the minimap button around the rim and save its position.
+- Organize click-through in a common grid with separate combat settings for friendly players, friendly NPCs, and enemy nameplates.
+- Align Chat Badges and Map & Minimap controls in two columns to make the Settings tab more compact.
+- Add On target to Chat Badges so selecting a player opens their latest remembered message.
+- Add a size slider for chat badge icons.
+- Add the KnownPlayers actions to the right-click menu for player names in chat.
+
 ## [0.6.3b0] - 2026-12-06
 
 - Put Guild and Known Battle.net Alts ahead of Manually Remembered in the default Player Lists priority.

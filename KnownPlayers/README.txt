@@ -8,6 +8,7 @@ Keep a backup of your SavedVariables before installing a new development build.
 SETTINGS
 - Settings: enable player and NPC nameplate filtering separately under
   Nameplates. Map & Minimap controls the minimap button and world-map bubbles.
+  Drag the minimap button with the left mouse button to move it around the rim.
   Map memory controls how long recent sightings remain on the world map.
   Expand Lists on the world map to choose which categories can appear in the
   bubbles. Whisper, Trade, and Target start off. Saved Data contains
@@ -17,9 +18,9 @@ SETTINGS
   Current party and raid members are excluded. Right-click a player in a
   pinned roster to whisper or invite them, or open their saved Player History
   when available.
-  Use Clickable Nameplates outside combat to control clicks on friendly and
-  enemy nameplates. Choose WoW default to restore the original click area
-  for each group.
+  Under Nameplates > Click behavior, choose how friendly players, friendly
+  NPCs, and enemy nameplates handle clicks in and out of combat.
+  Choose WoW default to use the game's click area for a group.
   Filtered nameplates are hidden. A plate can stay visible if WoW does not
   let KnownPlayers hide it safely.
   The setup notice lists WoW settings that are off, including
@@ -27,11 +28,14 @@ SETTINGS
   visibility outside combat. Enable WoW settings turns on the listed
   options together. WoW's Enemy Nameplates option controls hostile units
   separately.
-  Under Chat Badges, enable or hide badges and choose whether a click or
-  hover opens the latest remembered message. Click an item link in a bubble
-  to inspect it. Bubble duration sets how long
-  it stays open. Expand Tracked chat channels to opt into Yells, Trade Chat,
-  or General Chat, set how long each channel is remembered, and drag to
+  Under Chat Badges, enable or hide badges. Open a remembered message by
+  clicking or hovering over a badge, or by targeting the player. While badge
+  is visible shows each player's newest remembered message during its
+  channel's Remember for timer. On target resumes the remaining Bubble duration
+  when the same nameplate comes back into view. Click an item link to inspect
+  it. Use Badge size to resize the nameplate icons. Expand Tracked
+  chat channels to opt into Yells, Trade Chat, or General Chat, set how long
+  each channel is remembered, and drag to
   change their priority. Tracking can stay on while badges are hidden.
 - Player Lists: choose what to track, how long to remember each reason, and
   which reason takes priority. Drag to reorder the categories. Use List
@@ -42,8 +46,10 @@ SETTINGS
   unknown. Hover over a blue or gray dot for the last-seen time when available.
   In Known Battle.net Alts, Linked History opens the history of the
   saved character shown under Recognized through.
-  Add players manually through the portrait right-click menu or /kp remember
-  while targeting another player. Same-realm space/hyphen duplicates are merged on load
+  Right-click a player's portrait or name in chat for KnownPlayers actions,
+  including Remember Player and, for saved players, View Player History.
+  You can also use /kp remember while targeting another player.
+  Same-realm space/hyphen duplicates are merged on load
   when GUIDs do not conflict; category histories and timestamps are retained.
   Enable Enemy Players to remember hostile players you target. Use Add to
   Rivals in a hostile player's portrait menu to keep their record until you

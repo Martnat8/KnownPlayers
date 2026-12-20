@@ -17,6 +17,9 @@ local APPEARANCE_PADDING = 12
 local CONTENT_WIDTH = TABLE_LEFT + TRACKING_CONTROLS.manageX + TRACKING_CONTROLS.manage + CONTENT_RIGHT_PADDING
 local SETTINGS_SECTION_WIDTH = CONTENT_WIDTH - TABLE_LEFT - CONTENT_RIGHT_PADDING
 local SETTINGS_VALUE_X = 114
+local SETTINGS_COLUMN_GAP = 12
+local SETTINGS_COLUMN_WIDTH = math.floor((SETTINGS_SECTION_WIDTH - SETTINGS_COLUMN_GAP) / 2)
+local SETTINGS_SECOND_COLUMN = SETTINGS_COLUMN_WIDTH + SETTINGS_COLUMN_GAP
 local INSET_WIDTH = CONTENT_WIDTH + SCROLL_LEFT + SCROLL_RIGHT + 2 * PAGE_PADDING
 local function RegisterSettingsRefresher(callback)
     settingsRefreshers[#settingsRefreshers + 1] = callback
@@ -174,7 +177,8 @@ local function ShowAbout(parent)
         {"Player Lists & Tracking",
             "Remember players from parties, raids, guild rosters, trades, whispers, and targeting. " ..
             "Set retention for timed categories with Remember for. Drag categories to set nameplate color priority. " ..
-            "Enable Enemy Players to remember enemies you target. Choose Remember Player or Add to Rivals from a player's portrait menu."},
+            "Right-click a player's portrait or name in chat to remember them or open their saved history. " ..
+            "Enable Enemy Players to remember enemies you target. Use Add to Rivals from a hostile player's portrait menu."},
         {"All Players & Player History",
             "Click List to browse a category. Search All Players by name, realm, reason, note, or tag. " ..
             "Filter by class or reason and use class and race icons and status dots to scan the list. " ..
@@ -196,14 +200,15 @@ local function ShowAbout(parent)
             "Use Always Show, Always Hide, or Automatic on the portrait to override visibility."},
         {"Nameplates & Appearance",
             "Enable player and NPC filters separately in Settings. Player filtering shows nameplates for people " ..
-            "you know. The setup notice can enable the required WoW options. Control friendly and enemy nameplate " ..
-            "clicks outside combat. In Appearance, set name formats, guild names or NPC titles, health-bar modes, " ..
+            "you know. The setup notice can enable the required WoW options. Choose how friendly players, friendly NPCs, " ..
+            "and enemy nameplates handle clicks in and out of combat. In Appearance, set name formats, guild names or NPC titles, health-bar modes, " ..
             "category colors, distances, and minimum opacity. Under Names & Health, expand Minions & Totems " ..
             "or Hostile Creatures to adjust their appearance."},
         {"Chat Badges",
             "Opt into General Chat, Trade Chat, or Yells and choose how long to remember each channel. " ..
-            "Show or hide badges and choose whether a click or hover opens the latest message. " ..
-            "Set how long the bubble stays open and click an item link to inspect it."},
+            "Open messages by clicking or hovering over a badge, targeting the player, or while the badge is visible. " ..
+            "While badge is visible shows the newest remembered message for the channel's Remember for duration. " ..
+            "Click an item link to inspect it."},
         {"Map & Minimap",
             "Show recent player sightings and reported guildmate locations on the world map. " ..
             "Choose which lists appear and how long sightings stay on the map. Hover over a zone bubble to preview " ..
@@ -361,7 +366,9 @@ end
 
 local function AddChoiceDropdown(body, x, y, width, title, choices, get, set)
     Label(body, title, x + 3, y + 19, "GameFontNormalSmall")
-    SetupChoiceDropdown(Dropdown(body, x, y, width), choices, get, set)
+    local dropdown = Dropdown(body, x, y, width)
+    SetupChoiceDropdown(dropdown, choices, get, set)
+    return dropdown
 end
 
 local function AddRetentionDropdown(row, key, x, relayout)
@@ -490,6 +497,16 @@ local function AddRetentionDropdown(row, key, x, relayout)
     Refresh()
 end
 
+local function SettingsSlider(parent, x, y, width, min, max, step)
+    local slider = CreateFrame("Slider", nil, parent, "UISliderTemplate")
+    slider:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    slider:SetSize(width, 17)
+    slider:SetMinMaxValues(min, max)
+    slider:SetValueStep(step)
+    slider:SetObeyStepOnDrag(true)
+    return slider
+end
+
 local function NameplateSliderRow(parent, anchor, option)
     local rowWidth = parent:GetWidth() - 2 * APPEARANCE_PADDING
     local labelWidth, valueWidth, buttonWidth, columnGap = 136, 46, 74, 10
@@ -501,12 +518,7 @@ local function NameplateSliderRow(parent, anchor, option)
     local label = Label(row, option.label, 0, -7, "GameFontHighlight")
     label:SetWidth(labelWidth)
     label:SetJustifyH("LEFT")
-    local slider = CreateFrame("Slider", nil, row, "UISliderTemplate")
-    slider:SetPoint("TOPLEFT", row, "TOPLEFT", sliderX, -4)
-    slider:SetSize(valueX - sliderX - columnGap, 17)
-    slider:SetMinMaxValues(option.min, option.max)
-    slider:SetValueStep(1)
-    slider:SetObeyStepOnDrag(true)
+    local slider = SettingsSlider(row, sliderX, -4, valueX - sliderX - columnGap, option.min, option.max, 1)
     local valueLabel = Label(row, "", valueX, -7)
     valueLabel:SetWidth(valueWidth)
     valueLabel:SetJustifyH("RIGHT")
@@ -733,18 +745,18 @@ local function AddLocationControls(parent, relayout)
         KnownPlayersSettings.showMinimapButton = checked
         ns.RefreshMinimapButton()
     end, function() return KnownPlayersSettings.showMinimapButton end)
-    Checkbox(section, 0, -47, "Show world map bubbles",
+    Checkbox(section, SETTINGS_SECOND_COLUMN, -21, "Show world map bubbles",
         KnownPlayersSettings.showGuildLocationWorldMap, function(checked)
             KnownPlayersSettings.showGuildLocationWorldMap = checked
             ns.RefreshGuildLocations()
             RefreshSettingsControls()
         end, function() return KnownPlayersSettings.showGuildLocationWorldMap end)
-    AddSettingsDropdown(section, "Map memory", -74, ns.LocationMemoryChoices, ns.GetLocationMemory, function(seconds)
+    AddSettingsDropdown(section, "Map memory", -48, ns.LocationMemoryChoices, ns.GetLocationMemory, function(seconds)
         KnownPlayersSettings.mapSightingSeconds = seconds
         ns.RefreshGuildLocations()
     end)
 
-    local rowTop, rowHeight, padding = 106, 26, 8
+    local rowTop, rowHeight, padding = 80, 26, 8
     local mapOrder = ns.GetMapLocationCategoryOrder()
     local box = CreateFrame("Frame", nil, section, "InsetFrameTemplate")
     box:SetSize(width, 2 * padding + math.ceil(#mapOrder / 2) * rowHeight)
@@ -985,31 +997,55 @@ local function AddChatBadgeControls(parent, scroller, relayout)
     local section = CreateFrame("Frame", nil, parent)
     section:SetWidth(width)
     SettingsHeading(section, "Chat Badges", 0, 0, width)
+    local range = ns.ChatBadgeSizeRange
+    local sliderX, valueWidth = 76, 40
+    local valueX = width - valueWidth
+    local badgeSize = SettingsSlider(section, sliderX, -96, valueX - sliderX - 8, range.min, range.max, range.step)
+    Label(section, "Badge size", 3, -99, "GameFontHighlight")
+    local badgeSizeValue = Label(section, "", valueX, -99)
+    badgeSizeValue:SetWidth(valueWidth)
+    badgeSizeValue:SetJustifyH("RIGHT")
+    local function RefreshBadgeSize()
+        local percent = KnownPlayersSettings.chatBadgeSize
+        badgeSize:SetValue(percent)
+        badgeSizeValue:SetText(("%d%%"):format(percent))
+    end
+    badgeSize:SetScript("OnValueChanged", function(_, percent)
+        if not ns.IsChatBadgeSize(percent) or KnownPlayersSettings.chatBadgeSize == percent then return end
+        KnownPlayersSettings.chatBadgeSize = percent
+        RefreshBadgeSize()
+        ns.RefreshKnownNameplates()
+    end)
+    RefreshBadgeSize()
+    RegisterSettingsRefresher(RefreshBadgeSize)
     local openMessage, bubbleDuration
     local function RefreshAvailability()
         local enabled = KnownPlayersSettings.showChatBadges
+        local mode = KnownPlayersSettings.chatBadgeMessageMode
         openMessage:SetEnabled(enabled)
-        bubbleDuration:SetEnabled(enabled and KnownPlayersSettings.chatBadgeMessageMode ~= "off")
+        bubbleDuration:SetEnabled(enabled and mode ~= "off" and mode ~= "visible")
+        badgeSize:SetEnabled(enabled)
     end
     Checkbox(section, 0, -21, "Enable chat badges", KnownPlayersSettings.showChatBadges, function(checked)
         KnownPlayersSettings.showChatBadges = checked
         RefreshAvailability()
         ns.RefreshKnownNameplates()
     end, function() return KnownPlayersSettings.showChatBadges end)
-    openMessage = AddSettingsDropdown(section, "Open message", -48, ns.ChatBadgeMessageChoices,
+    openMessage = AddChoiceDropdown(section, 0, -64, SETTINGS_COLUMN_WIDTH, "Open message", ns.ChatBadgeMessageChoices,
         function() return KnownPlayersSettings.chatBadgeMessageMode end, function(mode)
             KnownPlayersSettings.chatBadgeMessageMode = mode
             RefreshAvailability()
             ns.RefreshKnownNameplates()
         end)
-    AddControlTooltip(openMessage, "Choose how a badge opens the player's latest remembered message.")
-    bubbleDuration = AddSettingsDropdown(section, "Bubble duration", -76, ns.ChatBubbleDurationChoices,
+    AddControlTooltip(openMessage, "While badge is visible shows the newest remembered message until its channel's Remember for timer runs out.")
+    bubbleDuration = AddChoiceDropdown(section, SETTINGS_SECOND_COLUMN, -64, SETTINGS_COLUMN_WIDTH,
+        "Bubble duration", ns.ChatBubbleDurationChoices,
         function() return KnownPlayersSettings.chatBubbleSeconds end,
         function(seconds) KnownPlayersSettings.chatBubbleSeconds = seconds end)
     RefreshAvailability()
     RegisterSettingsRefresher(RefreshAvailability)
 
-    local rowTop = 108
+    local rowTop = 121
     local collapsedHeight = rowTop + DISCLOSURE_HEIGHT
     local panel = CreateFrame("Frame", nil, section, "InsetFrameTemplate")
     panel:SetWidth(width)
@@ -1050,35 +1086,51 @@ local function AddChatBadgeControls(parent, scroller, relayout)
 end
 
 local function AddNameplateClickControls(parent)
-    local section = CreateFrame("Frame", nil, parent)
-    section:SetSize(SETTINGS_SECTION_WIDTH, 78)
-    SettingsHeading(section, "Clickable Nameplates", 0, 0, SETTINGS_SECTION_WIDTH)
+    local section = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
+    local padding, gap, firstColumnX = 12, 10, 144
+    local columnWidth = math.floor((SETTINGS_SECTION_WIDTH - firstColumnX - gap - padding) / 2)
+    local rows = {
+        {group = "friendlyPlayer", label = "Friendly players"},
+        {group = "friendlyNPC", label = "Friendly NPCs"},
+        {group = "enemy", label = "Enemy nameplates"},
+    }
+    local columns = {
+        {label = "Out of combat", inCombat = false, x = firstColumnX},
+        {label = "In combat", inCombat = true, x = firstColumnX + columnWidth + gap},
+    }
+    local firstRowY, rowHeight = -45, 28
+    local helpY = firstRowY - #rows * rowHeight - 2
+    section:SetSize(SETTINGS_SECTION_WIDTH, -helpY + 21)
+    Label(section, "Click behavior", padding, -10, "GameFontHighlight")
+    for _, column in ipairs(columns) do
+        Label(section, column.label, column.x + 3, -28, "GameFontNormalSmall")
+    end
     local choices = {{"default", "WoW default"}, {"through", "Click-through"}}
     local controls = {}
-    for index, definition in ipairs({
-        {group = "friendly", label = "Friendly nameplates", key = "friendlyNameplatesClickable"},
-        {group = "enemy", label = "Enemy nameplates", key = "enemyNameplatesClickable"},
-    }) do
-        local y = -19 - (index - 1) * 28
-        Label(section, definition.label, 3, y - 6, "GameFontHighlight")
-        local dropdown = Dropdown(section, 154, y, 142)
-        SetupChoiceDropdown(dropdown, choices, function()
-            return KnownPlayersSettings[definition.key] == false and "through" or "default"
-        end, function(mode)
-            if not ns.SetNameplatesClickable(definition.group, mode == "default") then
-                print("|cff33ff99KnownPlayers:|r WoW could not change " .. definition.group .. " nameplate clicks.")
-            end
-            dropdown:Update()
-        end)
-        AddControlTooltip(dropdown, "Click-through lets clicks pass behind " .. definition.group .. " player and NPC nameplates.")
-        controls[index] = dropdown
+    for index, row in ipairs(rows) do
+        local y = firstRowY - (index - 1) * rowHeight
+        Label(section, row.label, padding, y - 6, "GameFontHighlight")
+        for _, column in ipairs(columns) do
+            local dropdown = Dropdown(section, column.x, y, columnWidth)
+            SetupChoiceDropdown(dropdown, choices, function()
+                return ns.NameplatesClickable(row.group, column.inCombat) and "default" or "through"
+            end, function(mode)
+                if not ns.SetNameplatesClickable(row.group, column.inCombat, mode == "default") then
+                    print("|cff33ff99KnownPlayers:|r WoW could not change clicks for " .. row.label:lower()
+                        .. " " .. column.label:lower() .. ".")
+                end
+                dropdown:Update()
+            end)
+            controls[#controls + 1] = dropdown
+        end
     end
+    Label(section, "Click-through lets you click what's behind the nameplate.", padding, helpY)
     return section, controls
 end
 
 local function BuildSettingsPage(parent)
     local filterHeight = 70
-    local rightColumn = TABLE_LEFT + math.floor(SETTINGS_SECTION_WIDTH / 2)
+    local rightColumn = TABLE_LEFT + SETTINGS_SECOND_COLUMN
     local page, content, scroller = NewScrollingPage(parent, false, filterHeight)
     local filterHeader = CreateFrame("Frame", nil, page)
     filterHeader:SetPoint("TOPLEFT", page, "TOPLEFT", SCROLL_LEFT, -SCROLL_TOP)

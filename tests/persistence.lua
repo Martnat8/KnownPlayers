@@ -183,16 +183,20 @@ local menu = {
     end,
 }
 
-local function OpenTargetMenu(entries)
+local function OpenPlayerMenu(tag, context, entries)
     buttons, menuOrder = {}, {}
     menu.entries = entries or {{label = "Autres options"}, {label = "Copier le nom"}}
-    state.MENU_UNIT_TARGET(nil, menu, {unit = "target"})
+    state[tag](nil, menu, context)
     for _, entry in ipairs(menu.entries) do
         if entry.callback then
             buttons[entry.label] = entry.callback
             menuOrder[#menuOrder + 1] = entry.label
         end
     end
+end
+
+local function OpenTargetMenu(entries)
+    OpenPlayerMenu("MENU_UNIT_TARGET", {unit = "target"}, entries)
 end
 
 menu.entries = {}
@@ -215,6 +219,56 @@ assert(#menu.entries == 7 and menu.entries[4].label == "KnownPlayers"
 assert(table.concat(menuOrder, ", ") == "View Player History, Add to Avoid, Forget Player")
 buttons["Forget Player"]()
 assert(ns.GetPlayer(target) == nil and ns.GetPlayer(MEMBER))
+
+-- Chat menus identify the clicked character, even when another player is targeted.
+do
+    local originalChatInfo = C_ChatInfo
+    local sender, guid = "Chat-Visitor-" .. REALM, "Player-Chat-1"
+    C_ChatInfo = {
+        GetChatLineSenderName = function(lineID) if lineID == 42 then return sender end end,
+        GetChatLineSenderGUID = function(lineID) if lineID == 42 then return guid end end,
+    }
+    local function OpenChatMenu(name)
+        OpenPlayerMenu("MENU_UNIT_FRIEND", {name = name, chatFrame = {}, lineID = "42", chatType = "CHANNEL"},
+            {{label = "Interagir"}, {label = "Murmurer"}, divider, {label = "Autres options"}})
+    end
+
+    OpenChatMenu("Chat Visitor")
+    assert(menu.entries[4].label == "KnownPlayers" and menu.entries[8].label == "Autres options")
+    assert(table.concat(menuOrder, ", ") == "Remember Player, Add to Avoid")
+    buttons["Remember Player"]()
+    local chatRecord = assert(ns.FindDirectRecord(nil, guid))
+    assert(ns.GetPlayer(sender) == chatRecord and ns.PlayerHasCategory(chatRecord, "manual") and not ns.GetPlayer(target))
+    local historyOpened
+    ns.OpenPlayerHistory = function(key, unit)
+        assert(key == sender and unit == nil)
+        historyOpened = true
+    end
+    KnownPlayersSettings.useAlternateAvoidName = true
+    OpenChatMenu("Chat Visitor")
+    buttons["View Player History"]()
+    buttons["Add to Shitbags"]()
+    assert(historyOpened and ns.PlayerHasCategory(chatRecord, "avoid"))
+    KnownPlayersSettings.useAlternateAvoidName = false
+    ns.OpenPlayerHistory = nil
+    OpenChatMenu("Chat Visitor")
+    buttons["Forget Player"]()
+    assert(not ns.GetPlayer(sender) and not ns.GetPlayer(target))
+
+    -- An outgoing whisper can link a different character than the chat-line sender.
+    local recipient = "Chat-Recipient-" .. REALM
+    OpenChatMenu("Chat Recipient")
+    buttons["Add to Avoid"]()
+    local recipientRecord = assert(ns.GetPlayer(recipient))
+    assert(not recipientRecord.guid and ns.PlayerHasCategory(recipientRecord, "avoid"))
+    ns.ForgetPlayer(recipient)
+
+    OpenChatMenu(MEMBER)
+    assert(next(buttons) == nil, "An ambiguous name without a matching chat GUID cannot identify a saved player")
+    OpenChatMenu(SELF)
+    assert(next(buttons) == nil, "The player's own name should have no KnownPlayers actions")
+    C_ChatInfo = originalChatInfo
+end
 
 -- A manual Avoid mark applies to one record and takes the default color priority.
 assert(ns.SetPlayerAvoided("guid:Player-Test-2", current, true))
@@ -372,8 +426,10 @@ local trader = assert(ns.GetPlayer(traderKey))
 assert(ns.PlayerHasCategory(trader, "tradeChat") and not ns.PlayerHasCategory(trader, "trade"))
 assert(ns.GetNameplateCategory(traderKey, traderGUID) == "tradeChat")
 FirePublicChat("CHAT_MSG_CHANNEL", traderKey, traderGUID, 2, 7, "Latest synthetic Trade line")
-assert(ns.GetRecentChatMessage(traderGUID, "tradeChat") == "Latest synthetic Trade line")
-assert(ns.GetRecentChatMessage(speakerGUID, "generalChat") == "Synthetic message")
+local tradeMessage, tradeExpiry, tradeSequence = ns.GetRecentChatMessage(traderGUID, "tradeChat")
+local generalMessage, generalExpiry, generalSequence = ns.GetRecentChatMessage(speakerGUID, "generalChat")
+assert(tradeMessage == "Latest synthetic Trade line" and generalMessage == "Synthetic message")
+assert(tradeExpiry == generalExpiry and tradeSequence > generalSequence, "Arrivals in one second retain their order")
 assert(ns.GetRecentChatMessage(traderGUID, "generalChat") == nil and trader.text == nil)
 local annotatedKey = "Annotated-Yeller-" .. REALM
 FirePublicChat("CHAT_MSG_YELL", annotatedKey, "Player-Chat-4")

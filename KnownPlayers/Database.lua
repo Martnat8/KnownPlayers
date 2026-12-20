@@ -158,6 +158,7 @@ local DEFAULT_SETTINGS = {
     categoryRetention = {},
     trackBattleNetAssociations = true,
     showMinimapButton = true,
+    minimapButtonAngle = 212,
     showGuildLocationWorldMap = false,
     mapLocationCategories = {},
     mapSightingSeconds = 60,
@@ -235,10 +236,33 @@ function ns.FillKnownPlayersSettingsDefaults(settings)
     end
     settings.chatBadgesClickable = nil
     local legacyClicks = settings.nameplatesClickable ~= false
-    if type(settings.friendlyNameplatesClickable) ~= "boolean" then settings.friendlyNameplatesClickable = legacyClicks end
-    if type(settings.enemyNameplatesClickable) ~= "boolean" then settings.enemyNameplatesClickable = legacyClicks end
+    local legacyFriendlyClicks = settings.friendlyNameplatesClickable
+    if type(legacyFriendlyClicks) ~= "boolean" then legacyFriendlyClicks = legacyClicks end
+    if type(settings.friendlyPlayerClicksOutOfCombat) ~= "boolean" then
+        settings.friendlyPlayerClicksOutOfCombat = legacyFriendlyClicks
+    end
+    if type(settings.friendlyPlayerClicksInCombat) ~= "boolean" then
+        settings.friendlyPlayerClicksInCombat = legacyFriendlyClicks
+    end
+    if type(settings.friendlyNPCClicksOutOfCombat) ~= "boolean" then
+        settings.friendlyNPCClicksOutOfCombat = legacyFriendlyClicks
+    end
+    if type(settings.friendlyNPCClicksInCombat) ~= "boolean" then
+        settings.friendlyNPCClicksInCombat = legacyFriendlyClicks
+    end
+    settings.friendlyNameplatesClickable = nil
+    local legacyEnemyClicks = settings.enemyNameplatesClickable
+    if type(legacyEnemyClicks) ~= "boolean" then legacyEnemyClicks = legacyClicks end
+    if type(settings.enemyClicksOutOfCombat) ~= "boolean" then settings.enemyClicksOutOfCombat = legacyEnemyClicks end
+    if type(settings.enemyClicksInCombat) ~= "boolean" then settings.enemyClicksInCombat = legacyEnemyClicks end
+    settings.enemyNameplatesClickable = nil
     settings.nameplatesClickable = nil
+    local minimapAngle = settings.minimapButtonAngle
+    if type(minimapAngle) ~= "number" or not (minimapAngle >= 0 and minimapAngle <= 360) then
+        settings.minimapButtonAngle = DEFAULT_SETTINGS.minimapButtonAngle
+    end
     if not ns.IsChatBubbleDuration(settings.chatBubbleSeconds) then settings.chatBubbleSeconds = 5 end
+    if not ns.IsChatBadgeSize(settings.chatBadgeSize) then settings.chatBadgeSize = ns.ChatBadgeSizeRange.default end
     settings.chatMemorySeconds = nil -- Legacy trial setting, superseded by category retention.
     settings.showGuildLocationMinimap = nil
     settings.trackInspects = nil

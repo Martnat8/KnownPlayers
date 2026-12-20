@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Show chat bubbles while their badges are visible.
+- Bring an On target bubble back when its nameplate returns to view during the timer.
+- Drag the minimap button to move it and save its position.
+- Set friendly players, friendly NPCs, and enemy nameplates to click through in or out of combat from one grid.
+- Make Chat Badges and Map & Minimap settings more compact.
+- Open a player's latest chat bubble when you target them with the new On target option.
+- Adjust the size of chat badge icons with a slider.
+- Right-click a player's name in chat to remember them, open their history, or manage their Avoid status.
 - Moved Guild and Known Battle.net Alts above Manually Remembered in the default Player Lists order.
 - Chat badges open messages on hover by default.
 - Added a chat notice when nameplate filtering turns off a WoW Names option.

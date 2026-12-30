@@ -119,11 +119,15 @@ local function Settings(value)
     local fields = {
         categoryRetention = function(durations) return Map(durations, Name, Duration, 64) end,
         trackGroup = Flags, showMinimapButton = Boolean,
+        minimapButtonAngle = function(angle) return Number(angle, 360) end,
         showGuildLocationWorldMap = Boolean, mapLocationCategories = Flags,
         mapSightingSeconds = LocationMemory,
         knownOnlyNameplates = Boolean, filterNPCNameplates = Boolean,
         nameplatesClickable = Boolean, chatBadgesClickable = Boolean,
         friendlyNameplatesClickable = Boolean, enemyNameplatesClickable = Boolean,
+        friendlyPlayerClicksOutOfCombat = Boolean, friendlyPlayerClicksInCombat = Boolean,
+        friendlyNPCClicksOutOfCombat = Boolean, friendlyNPCClicksInCombat = Boolean,
+        enemyClicksOutOfCombat = Boolean, enemyClicksInCombat = Boolean,
         showChatBadges = Boolean,
         chatBadgeMessageMode = function(mode)
             if not ns.IsChatBadgeMessageMode(mode) then Invalid() end
@@ -132,6 +136,10 @@ local function Settings(value)
         chatBubbleSeconds = function(seconds)
             if not ns.IsChatBubbleDuration(seconds) then Invalid() end
             return seconds
+        end,
+        chatBadgeSize = function(percent)
+            if not ns.IsChatBadgeSize(percent) then Invalid() end
+            return percent
         end,
         nameDisplayMode = NameMode, npcNameDisplayMode = NameMode,
         playerHealthBarMode = HealthMode, npcHealthBarMode = HealthMode,
@@ -402,7 +410,7 @@ local function PreserveOmittedTracking(settings)
 end
 
 local OPTIONAL_BACKUP_PREFERENCES = {
-    "useAlternateAvoidName", "showChatBadges", "chatBubbleSeconds",
+    "useAlternateAvoidName", "showChatBadges", "chatBubbleSeconds", "chatBadgeSize", "minimapButtonAngle",
     "minionHealthBarMode", "totemHealthBarMode", "showMinionName", "showTotemName",
     "hostileCreatureNameMode", "hostileCreatureHealthBarMode", "hostileCreatureColorMode", "hostileCreatureNameColor",
     "showGuildLocationWorldMap", "mapLocationCategories", "mapSightingSeconds",
@@ -416,8 +424,17 @@ local function PreserveOmittedPreferences(settings)
         settings.chatBadgeMessageMode = KnownPlayersSettings.chatBadgeMessageMode
     end
     if settings.nameplatesClickable == nil then
-        if settings.friendlyNameplatesClickable == nil then settings.friendlyNameplatesClickable = KnownPlayersSettings.friendlyNameplatesClickable end
-        if settings.enemyNameplatesClickable == nil then settings.enemyNameplatesClickable = KnownPlayersSettings.enemyNameplatesClickable end
+        if settings.friendlyNameplatesClickable == nil then
+            for _, key in ipairs({"friendlyPlayerClicksOutOfCombat", "friendlyPlayerClicksInCombat",
+                "friendlyNPCClicksOutOfCombat", "friendlyNPCClicksInCombat"}) do
+                if settings[key] == nil then settings[key] = KnownPlayersSettings[key] end
+            end
+        end
+        if settings.enemyNameplatesClickable == nil then
+            for _, key in ipairs({"enemyClicksOutOfCombat", "enemyClicksInCombat"}) do
+                if settings[key] == nil then settings[key] = KnownPlayersSettings[key] end
+            end
+        end
     end
     settings.categoryRetention = settings.categoryRetention or {}
     if settings.categoryRetention.enemy == nil then settings.categoryRetention.enemy = KnownPlayersSettings.categoryRetention.enemy end

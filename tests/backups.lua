@@ -43,7 +43,11 @@ KnownPlayersDB.npcs["42"] = {
 KnownPlayersDB.npcOverrides["42"] = {name = "Example Vendor", mode = "show", firstSeen = NOW}
 KnownPlayersDB.bnetCharacters["Example#0000"] = {[key] = {name = "Synthetic-Friend", realm = "CAMWOW1", guid = guid}}
 KnownPlayersSettings.showMinimapButton = false
-KnownPlayersSettings.friendlyNameplatesClickable = false
+KnownPlayersSettings.minimapButtonAngle = 120
+KnownPlayersSettings.friendlyNPCClicksInCombat = false
+KnownPlayersSettings.friendlyPlayerClicksInCombat = false
+KnownPlayersSettings.enemyClicksOutOfCombat = false
+KnownPlayersSettings.chatBadgeSize = 155
 KnownPlayersSettings.hostileCreatureNameMode = "hide"
 KnownPlayersSettings.hostileCreatureHealthBarMode = "combat"
 KnownPlayersSettings.hostileCreatureColorMode = "custom"
@@ -67,14 +71,19 @@ assert(manual.sections.players.records[key].encounterLastLogged.manual == NOW - 
 
 local settingsOnly = assert(ns.ReadBackup(assert(ns.ExportBackup({settings = true}))))
 assert(settingsOnly.sections.settings.showMinimapButton == false)
-assert(settingsOnly.sections.settings.friendlyNameplatesClickable == false
-    and settingsOnly.sections.settings.enemyNameplatesClickable == true)
+assert(settingsOnly.sections.settings.minimapButtonAngle == 120)
+assert(settingsOnly.sections.settings.friendlyNPCClicksOutOfCombat == true
+    and settingsOnly.sections.settings.friendlyNPCClicksInCombat == false)
+assert(settingsOnly.sections.settings.enemyClicksOutOfCombat == false
+    and settingsOnly.sections.settings.enemyClicksInCombat == true)
+assert(settingsOnly.sections.settings.friendlyPlayerClicksOutOfCombat == true
+    and settingsOnly.sections.settings.friendlyPlayerClicksInCombat == false)
 assert(settingsOnly.sections.settings.hostileCreatureNameMode == "hide"
     and settingsOnly.sections.settings.hostileCreatureHealthBarMode == "combat"
     and settingsOnly.sections.settings.hostileCreatureColorMode == "custom"
     and settingsOnly.sections.settings.hostileCreatureNameColor[1] == 0.8)
 assert(settingsOnly.sections.settings.showChatBadges and settingsOnly.sections.settings.chatBadgeMessageMode == "hover"
-    and settingsOnly.sections.settings.chatBubbleSeconds == 5)
+    and settingsOnly.sections.settings.chatBubbleSeconds == 5 and settingsOnly.sections.settings.chatBadgeSize == 155)
 assert(settingsOnly.sections.settings.minionHealthBarMode == "combat"
     and settingsOnly.sections.settings.totemHealthBarMode == "never")
 assert(settingsOnly.sections.settings.showMinionName == true and settingsOnly.sections.settings.showTotemName == false)
@@ -116,20 +125,28 @@ C_EncodingUtil = oldCodec
 KnownPlayersSettings.chatBadgeMessageMode = "click"
 StaticPopupDialogs.KNOWNPLAYERS_RESET_SETTINGS.OnAccept()
 assert(KnownPlayersSettings.showMinimapButton == true and KnownPlayersDB.players[key] == record)
-assert(KnownPlayersSettings.friendlyNameplatesClickable and KnownPlayersSettings.enemyNameplatesClickable
+assert(KnownPlayersSettings.minimapButtonAngle == 212)
+assert(KnownPlayersSettings.friendlyNPCClicksOutOfCombat and KnownPlayersSettings.friendlyNPCClicksInCombat
     and KnownPlayersSettings.nameplateClickInsetsBackup)
+assert(KnownPlayersSettings.enemyClicksOutOfCombat and KnownPlayersSettings.enemyClicksInCombat)
+assert(KnownPlayersSettings.friendlyPlayerClicksOutOfCombat and KnownPlayersSettings.friendlyPlayerClicksInCombat)
 assert(KnownPlayersSettings.hostileCreatureNameMode == "default" and KnownPlayersSettings.hostileCreatureColorMode == "default")
 assert(KnownPlayersSettings.chatBadgeMessageMode == "hover")
+assert(KnownPlayersSettings.chatBadgeSize == 100)
 assert(KnownPlayersSettings.minionHealthBarMode == "default" and KnownPlayersSettings.totemHealthBarMode == "default")
 assert(KnownPlayersSettings.showMinionName and KnownPlayersSettings.showTotemName)
 assert(ns.GetRestorePoint("automatic").sections.settings.showMinimapButton == false)
 assert(not ns.GetRestorePoint("automatic").sections.players and not ns.GetRestorePoint("automatic").sections.npcs)
 assert(ns.ApplyBackup(ns.GetRestorePoint("automatic"), {settings = true}, "replace", true))
 assert(KnownPlayersSettings.showMinimapButton == false and KnownPlayersSettings.overheadNameCVarsBackup)
-assert(not KnownPlayersSettings.friendlyNameplatesClickable and KnownPlayersSettings.enemyNameplatesClickable
+assert(KnownPlayersSettings.minimapButtonAngle == 120)
+assert(KnownPlayersSettings.friendlyNPCClicksOutOfCombat and not KnownPlayersSettings.friendlyNPCClicksInCombat
     and KnownPlayersSettings.nameplateClickInsetsBackup)
+assert(not KnownPlayersSettings.enemyClicksOutOfCombat and KnownPlayersSettings.enemyClicksInCombat)
+assert(KnownPlayersSettings.friendlyPlayerClicksOutOfCombat and not KnownPlayersSettings.friendlyPlayerClicksInCombat)
 assert(KnownPlayersSettings.hostileCreatureNameMode == "hide" and KnownPlayersSettings.hostileCreatureNameColor[1] == 0.8)
 assert(KnownPlayersSettings.chatBadgeMessageMode == "click")
+assert(KnownPlayersSettings.chatBadgeSize == 155)
 assert(KnownPlayersSettings.minionHealthBarMode == "combat" and KnownPlayersSettings.totemHealthBarMode == "never")
 assert(KnownPlayersSettings.showMinionName == true and KnownPlayersSettings.showTotemName == false)
 local favoriteOnly = ns.RememberPlayer("Pinned-Example-CAMWOW1", "manual", NOW)
@@ -473,6 +490,7 @@ local olderSettings = {version = 1, created = NOW, sections = {settings = {showM
 KnownPlayersSettings.showChatBadges = false
 KnownPlayersSettings.chatBadgeMessageMode = "hover"
 KnownPlayersSettings.chatBubbleSeconds = 10
+KnownPlayersSettings.chatBadgeSize = 155
 KnownPlayersSettings.mapLocationCategories = {trade = true, guild = false}
 KnownPlayersSettings.showGuildLocationWorldMap = true
 KnownPlayersSettings.mapSightingSeconds = 900
@@ -480,7 +498,7 @@ KnownPlayersSettings.minionHealthBarMode, KnownPlayersSettings.totemHealthBarMod
 KnownPlayersSettings.showMinionName = false
 assert(ns.ApplyBackup(olderSettings, {settings = true}, "merge", false))
 assert(not KnownPlayersSettings.showChatBadges and KnownPlayersSettings.chatBadgeMessageMode == "hover"
-    and KnownPlayersSettings.chatBubbleSeconds == 10)
+    and KnownPlayersSettings.chatBubbleSeconds == 10 and KnownPlayersSettings.chatBadgeSize == 155)
 assert(KnownPlayersSettings.showGuildLocationWorldMap and KnownPlayersSettings.mapLocationCategories.trade
     and KnownPlayersSettings.mapLocationCategories.guild == false)
 assert(KnownPlayersSettings.mapSightingSeconds == 900)
@@ -502,11 +520,21 @@ assert(KnownPlayersSettings.minionHealthBarMode == "never" and KnownPlayersSetti
 olderSettings.sections.settings.chatBadgesClickable = false
 olderSettings.sections.settings.nameplatesClickable = false
 assert(ns.ApplyBackup(olderSettings, {settings = true}, "merge", false))
-assert(not KnownPlayersSettings.friendlyNameplatesClickable and not KnownPlayersSettings.enemyNameplatesClickable)
+assert(not KnownPlayersSettings.friendlyNPCClicksOutOfCombat and not KnownPlayersSettings.friendlyNPCClicksInCombat)
+assert(not KnownPlayersSettings.enemyClicksOutOfCombat and not KnownPlayersSettings.enemyClicksInCombat)
+assert(not KnownPlayersSettings.friendlyPlayerClicksOutOfCombat and not KnownPlayersSettings.friendlyPlayerClicksInCombat)
 assert(KnownPlayersSettings.chatBadgeMessageMode == "off" and not KnownPlayersSettings.showChatBadges
     and KnownPlayersSettings.chatBubbleSeconds == 10 and KnownPlayersSettings.chatBadgesClickable == nil)
 assert(KnownPlayersSettings.showMinionName == false and KnownPlayersSettings.showTotemName == true)
 assert(ns.GetPlayerCategoryLabel("avoid") == "Shitbags" and ns.PlayerHasCategory(ns.GetPlayer(avoidedKey), "avoid"))
+
+local legacyClickSettings = {enemyNameplatesClickable = false, friendlyNameplatesClickable = false,
+    friendlyPlayerClicksOutOfCombat = true}
+ns.FillKnownPlayersSettingsDefaults(legacyClickSettings)
+assert(legacyClickSettings.enemyClicksOutOfCombat == false and legacyClickSettings.enemyClicksInCombat == false
+    and legacyClickSettings.enemyNameplatesClickable == nil)
+assert(legacyClickSettings.friendlyNPCClicksOutOfCombat == false and legacyClickSettings.friendlyNPCClicksInCombat == false
+    and legacyClickSettings.friendlyNameplatesClickable == nil and legacyClickSettings.friendlyPlayerClicksOutOfCombat)
 
 -- Upgrade the first-name/realm layout written for Forever before surnames were stored explicitly.
 local legacyKey, transportKey, disputedKey = "Example-Surname", "Preserved-Player-CAMWOW1", "guid:Player-Convert-3"

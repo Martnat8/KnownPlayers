@@ -1,7 +1,8 @@
 local addonName, ns = ...
 
-if GetLibQuestieDB then
-    ns.LibQuestieDB = GetLibQuestieDB(6, addonName)
+local getLibrary = GetLibQuestieDB
+if getLibrary then
+    ns.LibQuestieDB = getLibrary(6, addonName)
 else
     -- QuestieDB versions before 1.1.12 only expose the global.
     ns.LibQuestieDB = _G.LibQuestieDB
@@ -37,15 +38,20 @@ local function ResolveProvider()
         return nil
     end
     local npc = lib.Npc
-    if type(npc) ~= "table" or type(npc.GetAll) ~= "function"
-        or type(lib.RequireContract) ~= "function" then
+    if type(npc) ~= "table" or type(npc.GetAll) ~= "function" then
         providerStatus = "QuestieDB API unavailable - automatic NPC categories unavailable"
         return nil
     end
-    local ok, supported = pcall(lib.RequireContract, 4)
-    if not ok or supported ~= true then
-        providerStatus = "QuestieDB requires API contract 4"
-        return nil
+    if not getLibrary then
+        if type(lib.RequireContract) ~= "function" then
+            providerStatus = "QuestieDB API unavailable - automatic NPC categories unavailable"
+            return nil
+        end
+        local ok, supported = pcall(lib.RequireContract, 4)
+        if not ok or supported ~= true then
+            providerStatus = "QuestieDB requires API contract 4"
+            return nil
+        end
     end
     local flags = type(lib.Enum) == "table" and lib.Enum.npcFlags
     if type(flags) ~= "table" then

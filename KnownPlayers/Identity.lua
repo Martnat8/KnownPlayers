@@ -126,6 +126,33 @@ function ns.FindDirectKeyByGUID(guid)
     if ns.SafePlayerGUID(guid) then return GetLiveIndex():FindKeyByGUID(guid) end
 end
 
+function ns.NormalizeChatPlayerName(sender, guid, selfRealm)
+    sender = ns.SafeString(sender)
+    if not sender or sender == UNKNOWNOBJECT then return end
+
+    local key, _, realm = ns.NormalizePlayerKey(sender)
+    if key then
+        local fullName = not selfRealm and ns.NormalizeForeverPlayerName(sender)
+        if fullName then return fullName end
+        return key, realm
+    end
+
+    -- A less common realm suffix can still be resolved from an exact saved key.
+    local saved = ns.GetPlayer(sender)
+    if saved then
+        realm = ns.SafeString(saved.realm)
+        -- A different GUID rules out the saved player, but the exact key still identifies the realm.
+        local qualified, _, qualifiedRealm = ns.NormalizePlayerKey(sender, realm)
+        if guid and qualified then return qualified, qualifiedRealm end
+        local matched, ambiguous = ns.FindDirectKeyByName(sender, guid, realm)
+        if ambiguous then return end
+        if matched == sender then return sender, realm end
+    end
+    key, _, realm = ns.PlayerKeyFromName(sender)
+    if key and selfRealm then return ns.NormalizePlayerKey(key .. "-" .. selfRealm, selfRealm), selfRealm end
+    return key, realm
+end
+
 local function AliasHasOtherGUID(index, alias, guid)
     local candidates = index.aliases[alias]
     if not candidates then return false end

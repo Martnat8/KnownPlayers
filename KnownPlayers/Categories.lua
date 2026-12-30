@@ -21,8 +21,12 @@ for _, category in ipairs(ns.PlayerCategories) do categories[category.key] = cat
 ns.PlayerCategoryByKey = categories
 ns.AssociatedCategory = {key = "associated", label = "Known Battle.net Alts", tracking = "trackBattleNetAssociations"}
 ns.ChatRetentionChoices = {{30, "30 seconds"}, {60, "1 minute"}, {120, "2 minutes"}, {300, "5 minutes"}}
-ns.ChatBadgeMessageChoices = {{"click", "On click"}, {"hover", "On hover"}, {"off", "Off"}}
+ns.ChatBadgeMessageChoices = {
+    {"click", "On click"}, {"hover", "On hover"}, {"target", "On target"},
+    {"visible", "While badge is visible"}, {"off", "Off"},
+}
 ns.ChatBubbleDurationChoices = {{3, "3 seconds"}, {5, "5 seconds"}, {10, "10 seconds"}, {15, "15 seconds"}}
+ns.ChatBadgeSizeRange = {min = 50, max = 200, step = 5, default = 100}
 ns.LocationMemoryChoices = {
     {30, "30 seconds"}, {60, "1 minute"}, {120, "2 minutes"}, {300, "5 minutes"},
     {900, "15 minutes"}, {1800, "30 minutes"},
@@ -41,6 +45,12 @@ end
 
 function ns.IsChatBubbleDuration(seconds)
     return IsChoice(seconds, ns.ChatBubbleDurationChoices)
+end
+
+function ns.IsChatBadgeSize(percent)
+    local range = ns.ChatBadgeSizeRange
+    return type(percent) == "number" and percent >= range.min and percent <= range.max
+        and (percent - range.min) % range.step == 0
 end
 
 function ns.IsLocationMemoryDuration(seconds)

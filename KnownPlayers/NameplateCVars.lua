@@ -158,24 +158,50 @@ local function ApplyNameplateClicks(friendly, enemy)
     return friendlyApplied and enemyApplied
 end
 
-function ns.SyncNameplateClicks()
-    if not KnownPlayersSettings then return false end
-    return ApplyNameplateClicks(KnownPlayersSettings.friendlyNameplatesClickable ~= false,
-        KnownPlayersSettings.enemyNameplatesClickable ~= false)
+local clickSettings = {
+    friendlyPlayer = {inCombat = "friendlyPlayerClicksInCombat", outOfCombat = "friendlyPlayerClicksOutOfCombat"},
+    friendlyNPC = {inCombat = "friendlyNPCClicksInCombat", outOfCombat = "friendlyNPCClicksOutOfCombat"},
+    enemy = {inCombat = "enemyClicksInCombat", outOfCombat = "enemyClicksOutOfCombat"},
+}
+
+local function ClickSetting(group, inCombat)
+    local keys = clickSettings[group]
+    if keys then return inCombat and keys.inCombat or keys.outOfCombat end
 end
 
-function ns.SetNameplatesClickable(group, clickable)
-    local friendly = group == "friendly"
-    local setting = friendly and "friendlyNameplatesClickable" or "enemyNameplatesClickable"
-    local function Apply(value)
-        if friendly then return ApplyNameplateClicks(value, nil) end
-        return ApplyNameplateClicks(nil, value)
+function ns.NameplatesClickable(group, inCombat)
+    return KnownPlayersSettings[ClickSetting(group, inCombat)] ~= false
+end
+
+function ns.UseGlobalFriendlyClickThrough()
+    return not (ns.NameplatesClickable("friendlyPlayer", false) or ns.NameplatesClickable("friendlyPlayer", true)
+        or ns.NameplatesClickable("friendlyNPC", false) or ns.NameplatesClickable("friendlyNPC", true))
+end
+
+function ns.UseGlobalEnemyClickThrough()
+    return not (ns.NameplatesClickable("enemy", false) or ns.NameplatesClickable("enemy", true))
+end
+
+function ns.SyncNameplateClicks()
+    if not KnownPlayersSettings then return false end
+    return ApplyNameplateClicks(not ns.UseGlobalFriendlyClickThrough(), not ns.UseGlobalEnemyClickThrough())
+end
+
+function ns.SetNameplatesClickable(group, inCombat, clickable)
+    local setting = ClickSetting(group, inCombat)
+    if not setting or InCombatLockdown() then return false end
+    local function Apply()
+        if group == "enemy" then return ApplyNameplateClicks(nil, not ns.UseGlobalEnemyClickThrough()) end
+        return ApplyNameplateClicks(not ns.UseGlobalFriendlyClickThrough(), nil)
     end
-    if Apply(clickable) then
-        KnownPlayersSettings[setting] = clickable
+    local previous = KnownPlayersSettings[setting]
+    KnownPlayersSettings[setting] = clickable
+    if Apply() then
+        ns.RefreshKnownNameplates()
         return true
     end
-    Apply(KnownPlayersSettings[setting] ~= false)
+    KnownPlayersSettings[setting] = previous
+    Apply()
     return false
 end
 

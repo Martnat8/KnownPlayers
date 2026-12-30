@@ -19,6 +19,8 @@ local plateRetryStep, plateRetryElapsed
 local selectedPlateWait = 0
 local hiddenOuterPlates = setmetatable({}, { __mode = "k" })
 local unlistedOuterPlates = setmetatable({}, { __mode = "k" })
+local clickProxies = setmetatable({}, { __mode = "k" })
+local clickCombat
 local function PlayerHealthBarMode()
     return KnownPlayersSettings and KnownPlayersSettings.playerHealthBarMode or "always"
 end
@@ -122,6 +124,7 @@ local function SuppressNativeName(frame)
 end
 
 local chatBubble
+local targetChat
 
 local function ReadBubbleColor(text, start)
     return text:match("^(|cn[%w_]+:)", start)
@@ -214,6 +217,7 @@ local function CreateBubbleMessages(bubble)
         if button ~= "LeftButton" or not item or not labels or not self:IsVisible()
             or bubble.expires <= time() or not KnownPlayersSettings or not KnownPlayersSettings.showChatBadges
             or KnownPlayersSettings.chatBadgeMessageMode ~= bubble.mode
+            or (bubble.mode == "target" and ns.CompareUnits(labels.unit, "target") ~= true)
             or labels.chatGUID ~= bubble.guid or ns.SafeUnitGUID(labels.unit) ~= bubble.guid
             or not ns.GetRecentChatMessage(bubble.guid, bubble.category)
             or type(SetItemRef) ~= "function" then return end
@@ -231,14 +235,13 @@ local function ClearBubbleMessages(bubble)
     end
 end
 
-local function HideChatBubble(labels)
-    if chatBubble and chatBubble.labels == labels then
-        chatBubble:Hide()
-        chatBubble.body:SetText("")
-        ClearBubbleMessages(chatBubble)
-        chatBubble:ClearAllPoints()
-        chatBubble.labels, chatBubble.guid, chatBubble.category, chatBubble.mode = nil, nil, nil, nil
-    end
+local function HideChatBubble(bubble)
+    if not bubble or not bubble.labels then return end
+    bubble:Hide()
+    bubble.body:SetText("")
+    ClearBubbleMessages(bubble)
+    bubble:ClearAllPoints()
+    bubble.labels, bubble.guid, bubble.category, bubble.mode, bubble.sequence = nil, nil, nil, nil, nil
 end
 
 local function ReleaseChatBadge(button)
@@ -262,7 +265,8 @@ local function HideNameLabels(plate, frame, keepNativeNameHidden)
         for _, button in ipairs(labels.chatButtons) do ReleaseChatBadge(button) end
         labels.chatCount, labels.chatGUID = 0, nil
     end
-    HideChatBubble(labels)
+    if chatBubble and chatBubble.labels == labels then HideChatBubble(chatBubble) end
+    HideChatBubble(labels.badgeBubble)
     labels.interactionIconReady = nil
     labels.unit, labels.frame = nil, nil
     activeNameLabels[plate] = nil
@@ -276,7 +280,28 @@ local function CreateNameLabel(plate, fontObject)
     return label
 end
 
-local function ShowChatBubble(plate, labels, category, mode)
+local function CreateChatBubble()
+    local bubble = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    bubble:SetFrameStrata("TOOLTIP")
+    bubble:SetClampedToScreen(true)
+    bubble:EnableMouse(false)
+    bubble:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        edgeSize = 12,
+        insets = {left = 3, right = 3, top = 3, bottom = 3},
+    })
+    bubble:SetBackdropColor(0, 0, 0, 0.9)
+    bubble:SetBackdropBorderColor(0.7, 0.7, 0.7, 1)
+    local body = bubble:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    body:SetPoint("TOP", bubble, "TOP", 0, -9)
+    body:SetWordWrap(true)
+    body:SetNonSpaceWrap(true)
+    bubble.body = body
+    return bubble
+end
+
+local function ShowChatBubble(plate, labels, category, mode, deadline)
     local frame, unit, guid = labels.frame, labels.unit, labels.chatGUID
     if not KnownPlayersSettings or not KnownPlayersSettings.showChatBadges
         or KnownPlayersSettings.chatBadgeMessageMode ~= mode
@@ -285,56 +310,104 @@ local function ShowChatBubble(plate, labels, category, mode)
         or not guid or ns.SafeUnitGUID(unit) ~= guid or not ns.GetRecentChatMessage then return end
     local record = ns.FindDirectRecord and ns.FindDirectRecord(nil, guid)
     if not ns.PlayerHasCategory(record, category) then return end
-    local message, expires = ns.GetRecentChatMessage(guid, category)
+    local message, expires, sequence = ns.GetRecentChatMessage(guid, category)
     if not message then return end
 
-    if not chatBubble then
-        local bubble = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-        bubble:SetFrameStrata("TOOLTIP")
-        bubble:SetClampedToScreen(true)
-        bubble:EnableMouse(false)
-        bubble:SetBackdrop({
-            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            edgeSize = 12,
-            insets = {left = 3, right = 3, top = 3, bottom = 3},
-        })
-        bubble:SetBackdropColor(0, 0, 0, 0.9)
-        bubble:SetBackdropBorderColor(0.7, 0.7, 0.7, 1)
-        local body = bubble:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        body:SetPoint("TOP", bubble, "TOP", 0, -9)
-        body:SetWordWrap(true)
-        body:SetNonSpaceWrap(true)
-        bubble.body = body
-        chatBubble = bubble
+    if mode ~= "visible" then
+        expires = math.min(deadline or (time() + KnownPlayersSettings.chatBubbleSeconds), expires)
+        if expires <= time() then return end
+    end
+    local bubble
+    if mode == "visible" then
+        labels.badgeBubble = labels.badgeBubble or CreateChatBubble()
+        bubble = labels.badgeBubble
+    else
+        chatBubble = chatBubble or CreateChatBubble()
+        bubble = chatBubble
     end
 
     -- Rebuild item links from their payload and render other markup as text.
     local plainText, richText, items = FormatBubbleMessage(message)
-    if next(items) and type(SetItemRef) == "function" and chatBubble.messages == nil then
-        chatBubble.messages = CreateBubbleMessages(chatBubble) or false
+    if next(items) and type(SetItemRef) == "function" and bubble.messages == nil then
+        bubble.messages = CreateBubbleMessages(bubble) or false
     end
-    ClearBubbleMessages(chatBubble)
-    local showLinks = chatBubble.messages and next(items) ~= nil and type(SetItemRef) == "function"
-    local body = chatBubble.body
-    chatBubble:ClearAllPoints()
+    ClearBubbleMessages(bubble)
+    local showLinks = bubble.messages and next(items) ~= nil and type(SetItemRef) == "function"
+    local body = bubble.body
+    bubble:ClearAllPoints()
     body:SetText(plainText)
     local width = math.max(44, math.min(280, body:GetUnboundedStringWidth()))
     body:SetWidth(width)
-    chatBubble:SetSize(width + 20, math.ceil(body:GetStringHeight()) + 18)
-    chatBubble.labels, chatBubble.guid, chatBubble.category, chatBubble.mode = labels, guid, category, mode
-    if not pcall(chatBubble.SetPoint, chatBubble, "BOTTOM", labels.name, "TOP", 0, 8) then
-        HideChatBubble(labels)
+    bubble:SetSize(width + 20, math.ceil(body:GetStringHeight()) + 18)
+    bubble.labels, bubble.guid, bubble.category, bubble.mode = labels, guid, category, mode
+    if not pcall(bubble.SetPoint, bubble, "BOTTOM", labels.name, "TOP", 0, 8) then
+        HideChatBubble(bubble)
         return
     end
-    chatBubble.expires = math.min(time() + KnownPlayersSettings.chatBubbleSeconds, expires)
+    bubble.expires, bubble.sequence = expires, sequence or 0
     body:SetShown(not showLinks)
     if showLinks then
-        chatBubble.items = items
-        chatBubble.messages:AddMessage(richText)
-        chatBubble.messages:Show()
+        bubble.items = items
+        bubble.messages:AddMessage(richText)
+        bubble.messages:Show()
     end
-    chatBubble:Show()
+    bubble:Show()
+    return bubble
+end
+
+local function LatestBadgeMessage(labels)
+    local latest, sequence, expires
+    for i = 1, labels.chatCount do
+        local button = labels.chatButtons[i]
+        if button:IsShown() then
+            local message, expiration, order = ns.GetRecentChatMessage(labels.chatGUID, button.category)
+            order = order or 0
+            if message and (not latest or order > sequence) then
+                latest, sequence, expires = button.category, order, expiration
+            end
+        end
+    end
+    return latest, sequence, expires
+end
+
+local function UpdateChatBubbles(plate, labels, visible)
+    local mode = visible and KnownPlayersSettings.showChatBadges and KnownPlayersSettings.chatBadgeMessageMode
+    if chatBubble and chatBubble.labels == labels then
+        if mode ~= chatBubble.mode or chatBubble.guid ~= labels.chatGUID
+            or (mode == "target" and ns.CompareUnits(labels.unit, "target") ~= true)
+            or chatBubble.expires <= time() or ns.SafeUnitGUID(labels.unit) ~= chatBubble.guid
+            or not ns.CategoryTrackingEnabled(chatBubble.category)
+            or not ns.GetRecentChatMessage(chatBubble.guid, chatBubble.category) then HideChatBubble(chatBubble) end
+    end
+
+    local badgeBubble = labels.badgeBubble
+    if mode == "visible" and labels.chatGUID and ns.GetRecentChatMessage then
+        local category, sequence, expires = LatestBadgeMessage(labels)
+        if category then
+            if badgeBubble and badgeBubble.guid == labels.chatGUID and badgeBubble.category == category
+                and badgeBubble.sequence == sequence and badgeBubble.expires == expires then return end
+            HideChatBubble(badgeBubble)
+            ShowChatBubble(plate, labels, category, mode)
+        else
+            HideChatBubble(badgeBubble)
+        end
+        return
+    end
+    HideChatBubble(badgeBubble)
+
+    if mode ~= "target" or not labels.chatGUID or not ns.GetRecentChatMessage
+        or ns.CompareUnits(labels.unit, "target") ~= true then return end
+    if targetChat then
+        -- The target's timer belongs to the selection, not its current plate.
+        if targetChat.guid == labels.chatGUID and targetChat.expires > time()
+            and (not chatBubble or chatBubble.labels ~= labels) then
+            ShowChatBubble(plate, labels, targetChat.category, mode, targetChat.expires)
+        end
+    else
+        local category = LatestBadgeMessage(labels)
+        local bubble = category and ShowChatBubble(plate, labels, category, mode)
+        if bubble then targetChat = {guid = bubble.guid, category = category, expires = bubble.expires} end
+    end
 end
 
 local function OnChatBadgeClick(button)
@@ -499,18 +572,11 @@ local function UpdateNameLabelAppearance(plate, labels, delta)
     end
     labels.name:SetShown(visible == true)
     if labels.subtitle then labels.subtitle:SetShown(visible == true and labels.hasSubtitle) end
-    if chatBubble and chatBubble.labels == labels then
-        if not visible or not KnownPlayersSettings.showChatBadges
-            or KnownPlayersSettings.chatBadgeMessageMode ~= chatBubble.mode
-            or chatBubble.expires <= time() or chatBubble.guid ~= labels.chatGUID
-            or ns.SafeUnitGUID(labels.unit) ~= chatBubble.guid
-            or not ns.CategoryTrackingEnabled(chatBubble.category)
-            or not ns.GetRecentChatMessage(chatBubble.guid, chatBubble.category) then HideChatBubble(labels) end
-    end
     if not visible then
         if labels.chatButtons then
             for i = 1, labels.chatCount do labels.chatButtons[i]:Hide() end
         end
+        UpdateChatBubbles(plate, labels, false)
         UpdateInteractionIcon(plate, labels, false)
         return
     end
@@ -534,7 +600,8 @@ local function UpdateNameLabelAppearance(plate, labels, delta)
         local uiAlpha = ReadAppearanceValue(UIParent.GetEffectiveAlpha, UIParent) or 1
         local badgeAlpha = uiAlpha > 0 and math.min(1, alpha * plateAlpha / uiAlpha) or 0
         local badgesVisible = badgeAlpha > 0.01 and ReadAppearanceValue(plate.IsVisible, plate) ~= false
-        local size, now = 13 * scale * textScale, time()
+        local badgeSize = KnownPlayersSettings.chatBadgeSize or ns.ChatBadgeSizeRange.default
+        local size, now = 13 * scale * textScale * badgeSize / 100, time()
         for i = 1, labels.chatCount do
             local button = labels.chatButtons[i]
             local shown = badgesVisible and button.anchored
@@ -557,6 +624,7 @@ local function UpdateNameLabelAppearance(plate, labels, delta)
             button:SetShown(shown)
         end
     end
+    UpdateChatBubbles(plate, labels, true)
     UpdateInteractionIcon(plate, labels, true, scale, alpha)
 end
 
@@ -630,7 +698,7 @@ local function ShowNameOnly(plate, frame, unit, keepHealthBar, kind, mode, displ
     local label = labels.name
     MirrorNativeNameFont(label, frame.name)
     label:SetText(name)
-    if (isNPC or isMinion or isHostile) and not displayColor and type(frame.name.GetTextColor) == "function" then
+    if (isNPC or isMinion or isHostile or kind == "enemy") and not displayColor and type(frame.name.GetTextColor) == "function" then
         local ok, r, g, b = pcall(frame.name.GetTextColor, frame.name)
         if ok and ns.IsAccessibleValue(r) and ns.IsAccessibleValue(g) and ns.IsAccessibleValue(b)
             and type(r) == "number" and type(g) == "number" and type(b) == "number" then displayColor = {r, g, b} end
@@ -936,6 +1004,106 @@ local function GetPlateList()
     return {}
 end
 
+local function PositionClickProxy(proxy, plate, original, clickable)
+    proxy:ClearAllPoints()
+    if clickable then
+        for _, point in ipairs(original) do
+            proxy:SetPoint(point.point, point.relativeTo, point.relativePoint, point.offsetX, point.offsetY)
+        end
+    else
+        proxy:SetPoint("TOPLEFT", plate, "TOPLEFT", -1, 1)
+        proxy:SetPoint("BOTTOMRIGHT", plate, "TOPLEFT", -1, 1)
+    end
+end
+
+local function UsesClickProxy(points, proxy)
+    local first = points[1]
+    return ns.IsAccessibleValue(first) and type(first) == "table"
+        and ns.IsAccessibleValue(first.relativeTo) and first.relativeTo == proxy
+end
+
+local function RestorePlateClicks(plate, state)
+    if not state or not state.original or IsProtected(plate) then return end
+    local points = ReadAppearanceValue(plate.GetHitTestPoints, plate)
+    if type(points) ~= "table" then return end
+    if not UsesClickProxy(points, state.proxy) then
+        state.original, state.unit = nil, nil
+    elseif ReadAppearanceValue(plate.CanChangeHitTestPoints, plate) == true
+        and pcall(plate.SetHitTestPoints, plate, state.original) then
+        state.original, state.unit = nil, nil
+    elseif not state.clickable and pcall(PositionClickProxy, state.proxy, plate, state.original, true) then
+        state.clickable = true
+    end
+end
+
+local function NameplateClickGroup(unit)
+    if ReadAppearanceValue(UnitExists, unit) ~= true then return end
+    local friendly = ReadAppearanceValue(UnitIsFriend, "player", unit)
+    -- The native enemy plate style also covers neutral units.
+    if friendly == false then return "enemy" end
+    if friendly ~= true then return end
+    local player = ReadAppearanceValue(UnitIsPlayer, unit)
+    if player == false then return "friendlyNPC" end
+    if player == true and ns.CompareUnits(unit, "player") == false then return "friendlyPlayer" end
+end
+
+local function ApplyPlateClicks(plate, unit, clickableByGroup)
+    local state = clickProxies[plate]
+    local clickable = clickableByGroup[NameplateClickGroup(unit)]
+    if clickable == nil then
+        RestorePlateClicks(plate, state)
+        return
+    end
+
+    local points = ReadAppearanceValue(plate.GetHitTestPoints, plate)
+    if type(points) ~= "table" or #points == 0 then return end
+    if state and state.original and UsesClickProxy(points, state.proxy) then
+        state.unit = unit
+        if state.clickable ~= clickable and pcall(PositionClickProxy, state.proxy, plate, state.original, clickable) then
+            state.clickable = clickable
+        end
+        return
+    end
+    if ReadAppearanceValue(plate.CanChangeHitTestPoints, plate) ~= true then return end
+
+    -- Bind the native click area when WoW allows it. Combat changes then only
+    -- move our anchor frame, while the original points keep their visual offsets.
+    if not state then
+        local ok, proxy = pcall(CreateFrame, "Frame", nil, plate)
+        if not ok then return end
+        state = {proxy = proxy}
+        clickProxies[plate] = state
+    end
+    if pcall(PositionClickProxy, state.proxy, plate, points, clickable)
+        and pcall(plate.SetAllHitTestPoints, plate, state.proxy) then
+        state.original, state.clickable, state.unit = points, clickable, unit
+    end
+end
+
+local friendlyClickGroups = {"friendlyPlayer", "friendlyNPC"}
+
+local function RefreshPlateClicks(platesByUnit, inCombat)
+    local clickInCombat = clickCombat
+    if clickInCombat == nil then clickInCombat = inCombat end
+    local clickableByGroup = {}
+    if not ns.UseGlobalFriendlyClickThrough() then
+        for _, group in ipairs(friendlyClickGroups) do
+            local clickable = ns.NameplatesClickable(group, clickInCombat)
+            if not clickable or not ns.NameplatesClickable(group, not clickInCombat) then
+                clickableByGroup[group] = clickable
+            end
+        end
+    end
+    local enemyClicks = ns.NameplatesClickable("enemy", clickInCombat)
+    if enemyClicks ~= ns.NameplatesClickable("enemy", not clickInCombat) then
+        clickableByGroup.enemy = enemyClicks
+    end
+    local usesPerPlateClicks = next(clickableByGroup) ~= nil
+    for unit, plate in pairs(platesByUnit) do
+        if usesPerPlateClicks or clickProxies[plate] then ApplyPlateClicks(plate, unit, clickableByGroup) end
+    end
+end
+
 local function IsNPCUnit(unit)
     return unit and ReadAppearanceValue(UnitExists, unit) == true
         and ns.GetNPCFromUnit and ns.GetNPCFromUnit(unit) ~= nil
@@ -944,7 +1112,9 @@ end
 local function CanRefreshSelectedPlate()
     if ReadAppearanceValue(UnitExists, "target") ~= true then return false end
     if ReadAppearanceValue(UnitIsPlayer, "target") == true then
-        return KnownPlayersSettings and (KnownPlayersSettings.knownOnlyNameplates or ns.IsHostileUnit("target"))
+        local settings = KnownPlayersSettings
+        return settings and (settings.knownOnlyNameplates or ns.IsHostileUnit("target")
+            or (settings.showChatBadges and settings.chatBadgeMessageMode == "target"))
             and ns.CompareUnits("target", "player") == false
     end
     return IsNPCUnit("target")
@@ -1056,7 +1226,7 @@ local function ReleasePlate(unit, binding)
     plateUnits[unit] = nil
 end
 
-function ns.RefreshKnownNameplates(fadeOnCombatEnd)
+function ns.RefreshKnownNameplates(fadeOnCombatEnd, addedUnit)
     if not KnownPlayersSettings then return end
     local knownOnly = KnownPlayersSettings.knownOnlyNameplates
     local playerMode, npcMode = PlayerHealthBarMode(), NPCHealthBarMode()
@@ -1073,9 +1243,14 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
         local unit = not IsProtected(plate) and ns.SafeString(plate.unitToken)
         if unit then platesByUnit[unit] = plate end
     end
+    if addedUnit and not platesByUnit[addedUnit] then
+        local plate = ReadAppearanceValue(C_NamePlate and C_NamePlate.GetNamePlateForUnit, addedUnit)
+        if not IsProtected(plate) then platesByUnit[addedUnit] = plate end
+    end
     local inCombat = InCombatLockdown and InCombatLockdown()
     UpdateHiddenOuterPlates(platesByUnit)
     local selectedOnlyPlate = AddSelectedPlate(platesByUnit)
+    RefreshPlateClicks(platesByUnit, inCombat)
     -- Clear stale bindings before rendering any newly assigned pooled frame.
     -- This also catches plates that disappear between the add/remove events.
     for unit, binding in pairs(plateUnits) do
@@ -1178,10 +1353,16 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
                 RestorePlateAppearance(plate, frame)
                 if hideOuter and not inCombat then HideOuterPlate(plate, unit, frame) end
             elseif canStyle and hostilePlayer then
-                HideNameLabels(plate, frame)
                 RestoreFrame(frame, true)
                 local enemyColor = EnemyPlayerColor(unit)
                 if enemyColor then SetNameColor(frame, enemyColor) else RestoreNameColor(frame) end
+                local _, enemyChat
+                if settings.chatBadgeMessageMode == "target" and ns.CompareUnits(unit, "target") == true then
+                    _, enemyChat = PlayerNameplateStyle(unit, true)
+                end
+                if not enemyChat or not ShowNameOnly(plate, frame, unit, true, "enemy", "always", enemyColor, nil, enemyChat) then
+                    HideNameLabels(plate, frame)
+                end
             elseif canStyle and hostileCreature then
                 RestoreFrame(frame, true)
                 StyleHostileCreature(plate, frame, unit)
@@ -1247,6 +1428,8 @@ function ns.RefreshKnownNameplates(fadeOnCombatEnd)
 end
 
 function ns.OnNameplateTargetChanged()
+    targetChat = nil
+    if chatBubble and chatBubble.mode == "target" then HideChatBubble(chatBubble) end
     local refreshTarget = CanRefreshSelectedPlate()
     plateRetryStep = refreshTarget and 1 or nil
     plateRetryElapsed = 0
@@ -1313,6 +1496,7 @@ frame:SetScript("OnEvent", function(_, event, unit, isBehindCamera)
             local token = not IsProtected(plate) and ns.SafeString(plate.unitToken)
             if token and UnitExists(token) then RestoreOuterPlate(plate) end
         end
+        for plate, state in pairs(clickProxies) do RestorePlateClicks(plate, state) end
         ns.ShutdownNameplateCVars()
         for token, binding in pairs(plateUnits) do ReleasePlate(token, binding) end
         RestoreAll()
@@ -1351,7 +1535,8 @@ frame:SetScript("OnEvent", function(_, event, unit, isBehindCamera)
     if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
         -- Re-evaluate health-bar mode on combat transitions. Protected
         -- nameplates may require deferred updates until combat ends.
-        if event == "PLAYER_REGEN_ENABLED" then
+        clickCombat = event == "PLAYER_REGEN_DISABLED"
+        if not clickCombat then
             ns.SyncNativeOverheadNames()
             ns.SyncNPCNameplateCVars()
             ns.SyncNameplateClicks()
@@ -1360,6 +1545,7 @@ frame:SetScript("OnEvent", function(_, event, unit, isBehindCamera)
         return
     end
     if event == "PLAYER_ENTERING_WORLD" then
+        clickCombat = nil
         ns.SyncNativeOverheadNames()
         ns.SyncNPCNameplateCVars()
         ns.SyncNameplateClicks()
@@ -1373,7 +1559,14 @@ frame:SetScript("OnEvent", function(_, event, unit, isBehindCamera)
         for plate, unlisted in pairs(unlistedOuterPlates) do
             if unlisted.unit == unit then unlistedOuterPlates[plate] = nil end
         end
+        for plate, state in pairs(clickProxies) do
+            if state.unit == unit then RestorePlateClicks(plate, state) end
+        end
         if binding then ReleasePlate(unit, binding) end
+        return
+    end
+    if event == "NAME_PLATE_UNIT_ADDED" then
+        ns.RefreshKnownNameplates(false, ns.SafeString(unit))
         return
     end
     ns.RefreshKnownNameplates()

@@ -1,6 +1,14 @@
 local addonName, ns = ...
 
--- NPC classifications come exclusively from QuestieDB's public API (contract 4).
+local getLibrary = GetLibQuestieDB
+if getLibrary then
+    ns.LibQuestieDB = getLibrary(6, addonName)
+else
+    -- QuestieDB versions before 1.1.12 only expose the global.
+    ns.LibQuestieDB = _G.LibQuestieDB
+end
+
+-- NPC classifications use QuestieDB's public API introduced in contract 4.
 -- QuestieDB is separately installed and its database is never redistributed
 -- or written into KnownPlayers SavedVariables.
 local provider
@@ -19,27 +27,31 @@ local function HasBit(value, flag)
 end
 
 local function ResolveProvider()
-    local lib = LibQuestieDB
+    local lib = ns.LibQuestieDB
     if provider and provider.lib == lib then return provider end
     if provider then
         provider = nil
         servicesCache = {}
     end
-    -- Do not cache absence: an optional addon could load later in the session.
     if type(lib) ~= "table" then
         providerStatus = "QuestieDB not connected - automatic NPC categories unavailable"
         return nil
     end
     local npc = lib.Npc
-    if type(npc) ~= "table" or type(npc.GetAll) ~= "function"
-        or type(lib.RequireContract) ~= "function" then
+    if type(npc) ~= "table" or type(npc.GetAll) ~= "function" then
         providerStatus = "QuestieDB API unavailable - automatic NPC categories unavailable"
         return nil
     end
-    local ok, supported = pcall(lib.RequireContract, 4)
-    if not ok or supported ~= true then
-        providerStatus = "QuestieDB requires API contract 4"
-        return nil
+    if not getLibrary then
+        if type(lib.RequireContract) ~= "function" then
+            providerStatus = "QuestieDB API unavailable - automatic NPC categories unavailable"
+            return nil
+        end
+        local ok, supported = pcall(lib.RequireContract, 4)
+        if not ok or supported ~= true then
+            providerStatus = "QuestieDB requires API contract 4"
+            return nil
+        end
     end
     local flags = type(lib.Enum) == "table" and lib.Enum.npcFlags
     if type(flags) ~= "table" then

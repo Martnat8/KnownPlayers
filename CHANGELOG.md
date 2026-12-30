@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Request QuestieDB contract 6 at startup while keeping compatibility with older QuestieDB versions.
+
 ## [0.6.3] - 2026-12-20
 
 - Show each visible speaker's newest remembered message with While badge is visible.

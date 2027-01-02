@@ -3,8 +3,13 @@ local NOW = 1000000
 time = function() return NOW end
 GetNormalizedRealmName = function() return "CAMWOW1" end
 StaticPopupDialogs = {}
+local frames = {}
 CreateFrame = function()
-    return {RegisterEvent = function() end, SetScript = function() end}
+    local frame = {events = {}}
+    function frame:RegisterEvent(event) self.events[event] = true end
+    function frame:SetScript(script, callback) self[script] = callback end
+    frames[#frames + 1] = frame
+    return frame
 end
 
 local payloads, serial = {}, 0
@@ -22,6 +27,7 @@ C_EncodingUtil = {
 
 local ns = {
     RefreshMinimapButton = function() end, RefreshKnownNameplates = function() end,
+    GetLocalZone = function() end,
 }
 for _, module in ipairs({"Safety", "Categories", "Database", "Identity", "NPC", "Backups",
     "BattleNet", "Colors", "Settings", "Windows", "PlayerList", "Tracking"}) do
@@ -335,13 +341,19 @@ restored.favorite = nil
 
 -- The real scanner writes a new player during any of these settings actions.
 local partyMember = "New-Party-Member-CAMWOW1"
+GetNumGroupMembers = function() return 0 end
+for _, frame in ipairs(frames) do
+    if frame.events.PLAYER_ENTERING_WORLD and frame.events.GROUP_ROSTER_UPDATE then
+        frame:OnEvent("PLAYER_ENTERING_WORLD", true, false)
+    end
+end
 GetNumGroupMembers = function() return 2 end
 IsInRaid = function() return false end
 UnitExists = function(unit) return unit == "party1" end
 UnitIsPlayer = UnitExists
 UnitIsUnit = function(first, second) return first == second end
-UnitFullName = function() return "New Party Member", "CAMWOW1" end
-UnitGUID = function() return "Player-Party-1" end
+UnitFullName = function(unit) return unit == "player" and "Test Self" or "New Party Member", "CAMWOW1" end
+UnitGUID = function(unit) return unit == "player" and "Player-Test-Self" or "Player-Party-1" end
 local function VerifyTrackingRollback(apply)
     ns.ApplyKnownPlayersSettings({trackGroup = {party = false}})
     assert(not ns.GetPlayer(partyMember))
@@ -625,6 +637,9 @@ for _, localBackup in ipairs({false, true}) do
     assert(inspectBackup.sections.players.records[annotatedKey].categories.inspect)
     assert(ns.RemovePlayerCategory(annotatedKey, "manual"))
     ns.MigratePlayerRecords()
+    local retainedNote = assert(KnownPlayersDB.players[annotatedKey])
+    assert(retainedNote.note == "Synthetic archive note" and not ns.HasPlayerCategory(retainedNote))
+    assert(ns.ForgetPlayer(annotatedKey))
     assert(not KnownPlayersDB.players[annotatedKey])
 end
 

@@ -608,7 +608,8 @@ do
     OpenTargetMenu()
     assert(buttons["Add to Rivals"])()
     assert(ns.PlayerHasCategory(record, "rival") and ns.GetNameplateCategory(nil, enemyGUID, true) == "rival")
-    assert(ns.PruneExpiredPlayers(NOW + 86400) == 1)
+    assert(ns.PruneExpiredPlayers(NOW + 86400) == 2, "Expire both aggregate and character enemy memory")
+    assert(not record.characterMemory["Player-Test-Self"].lastSeen.enemy)
     assert(not ns.PlayerHasCategory(record, "enemy") and ns.PlayerHasCategory(record, "rival"))
     OpenTargetMenu()
     assert(buttons["Remove from Rivals"])()
@@ -667,9 +668,10 @@ assert(CountEncounters(remembered, "sighting") == 1 and remembered.lastSightingA
     and not KnownPlayersSettings.showGuildLocationWorldMap)
 ns.RecordPlayerEncounter(remembered, "raid", NOW)
 ns.RecordPlayerEncounter(remembered, "raid", NOW + 60)
-assert(CountEncounters(remembered, "raid") == 1)
+assert(CountEncounters(remembered, "raid") == 2, "Distinct raid sessions can be recorded within the same minute")
 ns.RecordPlayerEncounter(remembered, "whisper", NOW + 60)
 assert(CountEncounters(remembered, "whisper") == 1)
+state:Fire("PLAYER_ENTERING_WORLD", true, false)
 local groupSize = 2
 GetNumGroupMembers = function() return groupSize end
 IsInRaid = function() return false end
@@ -694,7 +696,10 @@ ns.RecordPlayerEncounter(remembered, "sighting", NOW + 86400)
 assert(CountEncounters(remembered, "sighting") == 1 and remembered.lastSightingAt == NOW + 86400)
 local legacy = {encounters = {older = {kind = "sighting", at = NOW}}}
 ns.RecordPlayerEncounter(legacy, "sighting", NOW + 1)
-assert(CountEncounters(legacy, "sighting") == 1 and legacy.lastSightingAt == NOW + 1)
+assert(CountEncounters(legacy, "sighting") == 2 and legacy.lastSightingAt == NOW + 1,
+    "Unattributed history should not suppress a character's first sighting")
+ns.RecordPlayerEncounter(legacy, "sighting", NOW + 2)
+assert(CountEncounters(legacy, "sighting") == 2 and legacy.lastSightingAt == NOW + 2)
 time = function() return NOW end
 local undoKey = "Synthetic-Undo"
 local undoPlayer = ns.RememberPlayer(undoKey, "manual", NOW)

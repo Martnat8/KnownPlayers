@@ -6,6 +6,7 @@
 - Record the originating character and available local zone and instance in encounter history, with separate party and raid sessions and backup support.
 
 - Request QuestieDB contract 6 at startup while keeping compatibility with older QuestieDB versions.
+- Update Lua regression tests for character memory, encounter history, and shared notes.
 
 ## [0.6.3] - 2026-12-20
 

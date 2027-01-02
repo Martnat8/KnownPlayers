@@ -97,6 +97,7 @@ local appearance = {categories = {}}
 local ns = {
     HasRemovalUndo = function() return false end,
     PlayerHasCategory = function(record, key) return record.categories[key] == true end,
+    PlayerLastSighting = function(record) return record.lastSightingAt end,
     SetPlayerAvoided = function(key, record, avoided)
         assert(key == "Sample-Player-CAMWOW1" and record == appearance)
         record.categories.avoid = avoided
@@ -276,15 +277,16 @@ historyRecord.encounters.oldTarget = {kind = "target", at = time()}
 ns.OpenPlayerHistory(firstKey)
 local editor = assert(named.KnownPlayersPlayerHistoryWindow)
 assert(HasLabel("Encounter log")
-    and HasLabel(date("%Y-%m-%d %H:%M", encounterTime) .. "  ·  Seen nearby  ·  Synthetic Zone"))
-assert(not HasLabel("  ·  Target"), "Target entries from earlier builds should stay hidden")
+    and HasLabel(date("%Y-%m-%d %H:%M", encounterTime) .. "  -  Seen nearby\n"
+        .. "    As: Earlier history (character unknown)  |  Your location: Synthetic Zone"))
+assert(not HasLabel("  -  Target"), "Target entries from earlier builds should stay hidden")
 local logPanel
 for _, frame in ipairs(frames) do
     if frame.template == "InsetFrameTemplate" and frame.parent == editor then logPanel = frame end
 end
 assert(logPanel and logPanel:IsVisible(), "Encounter history should have a bordered panel")
 ns.RecordPlayerEncounter(historyRecord, "trade", time())
-assert(HasLabel("  ·  Trade"))
+assert(HasLabel("  -  Opened trade"))
 Click("Show note")
 assert(not logPanel:IsShown())
 local note = edits[#edits - 1]

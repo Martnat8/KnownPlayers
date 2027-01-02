@@ -1232,8 +1232,22 @@ end
 
 local function BuildPlayerPage(parent)
     local page, body = NewScrollingPage(parent)
-    Label(body, "The highest enabled category sets the color. Click List to see its saved players.", 21, -14)
-    AddPriorityTable(body, -36, {
+    Label(body, "Memory scope", 21, -13, "GameFontNormal")
+    local scope = Dropdown(body, 145, -5, 168)
+    SetupChoiceDropdown(scope, {{"account", "Account-wide"}, {"character", "Character-specific"}},
+        function() return KnownPlayersSettings.memoryScope end,
+        function(value)
+            KnownPlayersSettings.memoryScope = value
+            if ns.InvalidateBattleNetIndex then ns.InvalidateBattleNetIndex() end
+            if ns.RefreshGuildLocations then ns.RefreshGuildLocations() end
+            if ns.RefreshKnownNameplates then ns.RefreshKnownNameplates() end
+            if ns.RefreshPlayerListWindows then ns.RefreshPlayerListWindows() end
+        end)
+    local scopeHelp = Label(body, "Notes, favorites and manual statuses are shared. Older unassigned encounters stay in Account-wide memory.", 21, -36)
+    scopeHelp:SetWidth(CONTENT_WIDTH - 42)
+    scopeHelp:SetJustifyH("LEFT")
+    Label(body, "The highest enabled category sets the color. Click List to see its saved players.", 21, -76)
+    AddPriorityTable(body, -98, {
         player = true,
         page = page,
         orderKey = "nameplateColorOrder",

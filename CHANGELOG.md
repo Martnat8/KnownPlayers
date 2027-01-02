@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Add account-wide and character-specific automatic player memory with shared notes, tags, favorites, and manual marks.
+- Record the originating character and available local zone and instance in encounter history, with separate party and raid sessions and backup support.
+
 - Request QuestieDB contract 6 at startup while keeping compatibility with older QuestieDB versions.
 
 ## [0.6.3] - 2026-12-20

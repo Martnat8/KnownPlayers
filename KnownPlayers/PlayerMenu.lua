@@ -46,7 +46,7 @@ local function FindSavedKey(name, guid, realm)
     local ambiguous
     if not key then key, ambiguous = ns.FindDirectKeyByName(name, guid, realm) end
     local record = key and ns.GetPlayer(key)
-    if ns.HasPlayerCategory(record) then return key, record end
+    if ns.CanAccessPlayerDetails(record) then return key, record end
     return nil, nil, ambiguous
 end
 

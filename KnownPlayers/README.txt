@@ -37,6 +37,17 @@ SETTINGS
   chat channels to opt into Yells, Trade Chat, or General Chat, set how long
   each channel is remembered, and drag to
   change their priority. Tracking can stay on while badges are hidden.
+- Player Lists > Memory scope: Account-wide (default) shares all automatic
+  interaction memory. Character-specific shows only interactions attributed to
+  your current character, regardless of which mode was selected at the time.
+  Old unassigned automatic encounters remain in Account-wide memory. Notes,
+  tags, favorites, Manually Remembered, Avoid and Rivals remain shared.
+  Guild tracking follows the currently active guild; NPC memory is unchanged.
+  Notes and favorites without a current-character reason remain visible in All
+  Players, but do not themselves activate automatic nameplate recognition.
+  Explicit trash/clear actions remove the selected reason across characters
+  (or the entire identity in All Players); inactive reasons expire separately
+  per character.
 - Player Lists: choose what to track, how long to remember each reason, and
   which reason takes priority. Drag to reorder the categories. Use List
   beside a category to open its list, then click
@@ -63,8 +74,15 @@ SETTINGS
   the entire character in All Players. Click History or choose View Player
   History in the portrait menu to see the last activity for each saved
   reason and the newest 100 encounters per player. The log records times and
-  available zones. Each encounter type logs once per player every 24 hours,
-  with party and trade exempt. Targeting is omitted from the log.
+  available local zones and the character who recorded them. Group sessions
+  log once per member while together, including raids, and update their own
+  local travel zones and most recent instance when available. A new grouping
+  after leaving logs a new session. Locations describe your character, not
+  necessarily the other player's physical position. Each other encounter type
+  logs once per player per character every 24 hours, with trade exempt.
+  Targeting is omitted from the log. Reloads use the active session when the
+  client identifies the reload. The newest 100 entries are shared across your
+  characters.
   Use Show note to edit the personal note, then click Save
   to save notes and comma-separated tags. Player lists open sorted by Known
   for, newest first. Most recent first sorts by the latest recorded activity.

@@ -36,7 +36,7 @@ local function LatestInteraction(record, encountersOnly)
     end
     -- A roster refresh can update lastSeen for guildmates who are offline.
     local hasGuildHistory = type(record.guildMemberships) == "table" and next(record.guildMemberships) ~= nil
-    if not latest and (not encountersOnly or (not hasGuildHistory and not ns.PlayerHasCategory(record, "guild"))) then
+    if not latest and not ns.IsCharacterMemory() and (not encountersOnly or (not hasGuildHistory and not ns.PlayerHasCategory(record, "guild"))) then
         latest = record.lastSeen
     end
     return latest
@@ -49,14 +49,15 @@ end
 
 local RECENT_SIGHTING_SECONDS = 30 * 60
 local function LatestSighting(record, now)
-    local stamp = record.lastSightingAt
+    local stamp = ns.PlayerLastSighting(record)
     local latest = type(stamp) == "number" and stamp <= now and stamp or nil
     for _, kind in ipairs({"target", "trade"}) do
         local stamp = ns.PlayerHasCategory(record, kind) and ns.PlayerCategoryTime(record, kind, "lastSeen")
         if type(stamp) == "number" and stamp <= now and (not latest or stamp > latest) then latest = stamp end
     end
     for _, encounter in pairs(record.encounters or {}) do
-        if (encounter.kind == "sighting" or (encounter.kind == "manual" and encounter.zone))
+        if (not ns.IsCharacterMemory() or encounter.character == ns.CurrentMemoryCharacter())
+            and (encounter.kind == "sighting" or (encounter.kind == "manual" and encounter.zone))
             and encounter.at <= now and (not latest or encounter.at > latest) then
             latest = encounter.at
         end
@@ -500,7 +501,7 @@ end
 
 local popupKey = "KNOWNPLAYERS_CLEAR_CATEGORY_WINDOW"
 StaticPopupDialogs[popupKey] = {
-    text = "Clear the %s list? Favorited players will stay on this list.\n\nA restore point will be saved in Backup & Restore.",
+    text = "Clear the %s list? This removes the selected reason across all characters for the players in this list. Favorited players stay.\n\nA restore point will be saved in Backup & Restore.",
     button1 = YES,
     button2 = CANCEL,
     OnAccept = function(_, categoryKey)
@@ -674,7 +675,7 @@ local function CreateCategoryWindow(category, index)
             item.knownSinceText:SetText(FormatKnownDuration(entry.firstSeen))
             UpdateFavoriteButton(item.favoriteButton, entry)
             UpdateAvoidButton(item.avoidButton, entry)
-            item.removeButton.tooltip = "Remove from the " .. label .. " list"
+            item.removeButton.tooltip = "Remove from the " .. label .. " list across all characters"
             UpdateListTooltip(item.historyButton, PlayerIdentityText(entry))
             item.historyButton:SetScript("OnClick", function() ns.OpenPlayerHistory(entry.key, nil, frame.settingsPage) end)
             item.removeButton:SetScript("OnClick", function()
@@ -734,7 +735,7 @@ local function CreatePlayerHistoryWindow()
     noteLabel:SetPoint("TOPLEFT", reasons, "BOTTOMLEFT", 0, -16)
     local logPanel = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
     logPanel:SetPoint("TOPLEFT", noteLabel, "BOTTOMLEFT", 4, -7)
-    logPanel:SetSize(450, 115)
+    logPanel:SetSize(450, 155)
     local logScroll = CreateFrame("ScrollFrame", nil, logPanel, "UIPanelScrollFrameTemplate")
     logScroll:SetPoint("TOPLEFT", logPanel, "TOPLEFT", 5, -5)
     logScroll:SetPoint("BOTTOMRIGHT", logPanel, "BOTTOMRIGHT", -24, 5)
@@ -759,7 +760,7 @@ local function CreatePlayerHistoryWindow()
     local function ShowNote(show)
         logPanel:SetShown(not show)
         noteScroll:SetShown(show)
-        noteLabel:SetText(show and "Personal note (saved locally)" or "Encounter log")
+        noteLabel:SetText(show and "Personal note (shared across characters)" or "Encounter log")
         switch:SetText(show and "Show log" or "Show note")
         if not show then note:ClearFocus() end
     end
@@ -784,7 +785,7 @@ local function CreatePlayerHistoryWindow()
     saveStatus:SetJustifyH("LEFT")
     local key, record
     function frame.RefreshFavorite()
-        local available = ns.GetPlayer(key) == record and ns.HasPlayerCategory(record)
+        local available = ns.GetPlayer(key) == record and ns.CanAccessPlayerDetails(record)
         ShowFavoriteState(favorite, available and record.favorite == true)
         favorite:SetEnabled(available)
     end
@@ -807,10 +808,10 @@ local function CreatePlayerHistoryWindow()
     end)
 
     function frame.RefreshEncounterLog(player)
-        if player and (not frame:IsShown() or player ~= record or ns.GetPlayer(key) ~= record) then return end
+        if not record or (player and (not frame:IsShown() or player ~= record or ns.GetPlayer(key) ~= record)) then return end
         local entries, history = {}, {}
         for id, entry in pairs(record.encounters or {}) do
-            if entry.kind ~= "target" then entries[#entries + 1] = {id = id, entry = entry} end
+            if entry.kind ~= "target" and ns.IsEncounterVisible(entry) then entries[#entries + 1] = {id = id, entry = entry} end
         end
         table.sort(entries, function(a, b)
             if a.entry.at ~= b.entry.at then return a.entry.at > b.entry.at end
@@ -818,10 +819,19 @@ local function CreatePlayerHistoryWindow()
         end)
         for _, row in ipairs(entries) do
             local entry = row.entry
-            local label = entry.kind == "sighting" and "Seen nearby" or ns.GetPlayerCategoryLabel(entry.kind)
+            local labels = {party = "Partied together", raid = "Raided together", trade = "Opened trade",
+                enemy = "Targeted enemy", whisper = "Whispered", sighting = "Seen nearby"}
+            local label = labels[entry.kind] or ns.GetPlayerCategoryLabel(entry.kind)
+            local location = entry.instance or entry.zone
+            if entry.locations and #entry.locations > 1 then
+                local zones = table.concat(entry.locations, ", ")
+                location = entry.instance and (entry.instance .. "; " .. zones) or zones
+            end
+            local character = entry.characterName or (entry.character and "Unknown character") or "Earlier history (character unknown)"
             local ok, stamp = pcall(date, "%Y-%m-%d %H:%M", entry.at)
-            history[#history + 1] = (ok and stamp or "Unknown time") .. "  ·  " .. label
-                .. (entry.zone and ("  ·  " .. entry.zone) or "")
+            history[#history + 1] = (ok and stamp or "Unknown time") .. "  -  " .. label
+                .. "\n    As: " .. character
+                .. (location and ("  |  Your location: " .. location) or "")
         end
         log:SetText(#history > 0 and table.concat(history, "\n") or "No encounters logged yet.")
         logContent:SetHeight(log:GetStringHeight() + 8)
@@ -829,6 +839,7 @@ local function CreatePlayerHistoryWindow()
     end
 
     function frame.RefreshHistory()
+        if not record then return end
         local history = {}
         for _, category in ipairs(CATEGORIES) do
             if ns.PlayerHasCategory(record, category.key) then
@@ -836,9 +847,9 @@ local function CreatePlayerHistoryWindow()
                 history[#history + 1] = ns.GetPlayerCategoryLabel(category.key) .. " (" .. InteractionAge(stamp) .. ")"
             end
         end
-        reasons:SetText(table.concat(history, "\n"))
+        reasons:SetText(#history > 0 and table.concat(history, "\n") or "No interaction reasons in this memory scope")
         frame.RefreshEncounterLog()
-        frame:SetHeight(math.max(478, 415 + reasons:GetStringHeight()))
+        frame:SetHeight(math.max(518, 455 + reasons:GetStringHeight()))
     end
 
     function frame.Open(playerKey, player, settingsPage)
@@ -875,7 +886,7 @@ end
 
 function ns.OpenPlayerHistory(key, unit, settingsPage)
     local record = ns.GetPlayer(key)
-    if not ns.HasPlayerCategory(record) then return end
+    if not ns.CanAccessPlayerDetails(record) then return end
     ns.RefreshPlayerAppearance(record, unit)
     if not historyWindow then historyWindow = CreatePlayerHistoryWindow() end
     historyWindow.Open(key, record, settingsPage)
@@ -990,7 +1001,7 @@ local function CreatePlayersWindow()
                 and ns.PlayerCategoryTime(record, category.key, "firstSeen")
             if type(stamp) == "number" and (not first or stamp < first) then first = stamp end
         end
-        return first or record.lastSeen
+        return first or (not ns.IsCharacterMemory() and record.lastSeen or nil)
     end
 
     local function GetRow(index)
@@ -1023,7 +1034,7 @@ local function CreatePlayersWindow()
         item.details:SetPoint("RIGHT", -3, 0)
         item.details:SetText("History")
         AddListTooltip(item.details)
-        AddPlayerRowActions(item, "Forget this player from every list", 6)
+        AddPlayerRowActions(item, "Forget this player across all characters and lists", 6)
         AddPresenceDot(item, 88)
         AddPlayerContactMenu(item)
         rows[index] = item
@@ -1037,8 +1048,9 @@ local function CreatePlayersWindow()
         end
         local all = {}
         for key, record in pairs(KnownPlayersDB.players or {}) do
-            if ns.HasPlayerCategory(record) then
+            if ns.CanAccessPlayerDetails(record) then
                 local reasons = ReasonsFor(record)
+                if #reasons == 0 then reasons[1] = "Personal details" end
                 all[#all + 1] = {
                     key = key, name = ns.GetDisplayName(key, record),
                     realm = record.realm or "", reasons = table.concat(reasons, ", "),
@@ -1053,7 +1065,7 @@ local function CreatePlayersWindow()
         local filtered = {}
         for _, entry in ipairs(all) do
             local record = KnownPlayersDB.players[entry.key]
-            local eligible = false
+            local eligible = ns.HasSharedPlayerDetails(record) and not ns.HasPlayerCategory(record)
             for _, category in ipairs(CATEGORIES) do
                 if filterEnabled[category.key] and ns.PlayerHasCategory(record, category.key) then
                     eligible = true

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.4b0] - 2027-01-02
+
 - Add account-wide and character-specific automatic player memory with shared notes, tags, favorites, and manual marks.
 - Record the originating character and available local zone and instance in encounter history, with separate party and raid sessions and backup support.
 

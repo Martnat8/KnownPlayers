@@ -10,17 +10,44 @@ local function GetPlayerKey(unit)
 end
 
 local currentGroup, currentGroupType = {}, nil
+local groupReady = false
+
+local function SaveGroupSession()
+    local character = ns.CurrentMemoryCharacter()
+    if not character then return end
+    KnownPlayersDB.activeGroupEncounters = KnownPlayersDB.activeGroupEncounters or {}
+    KnownPlayersDB.activeGroupEncounters[character] = currentGroupType and {
+        category = currentGroupType, members = currentGroup,
+    } or nil
+end
+
+local function GroupLocation()
+    local zone, subzone = ns.GetLocalZone()
+    local instance
+    local inside = ns.ReadAccessibleFirstResult(IsInInstance)
+    if inside == true then
+        instance = ns.SafeString(ns.ReadAccessibleFirstResult(GetInstanceInfo))
+        if instance and subzone and subzone ~= zone and subzone ~= instance then
+            instance = instance .. " - " .. subzone
+        end
+    end
+    return zone, instance
+end
+
 function ns.ScanGroupRoster(logEncounters)
+    -- Before entering the world the roster is not reliable, especially on reload.
+    if not groupReady then return 0 end
+    if logEncounters == nil then logEncounters = true end
     local total = GetNumGroupMembers()
     if not total or total <= 1 then
-        if logEncounters then currentGroup, currentGroupType = {}, nil end
+        if logEncounters then currentGroup, currentGroupType = {}, nil; SaveGroupSession() end
         return 0
     end
 
     local raid = IsInRaid()
     local category = raid and "raid" or "party"
     if not KnownPlayersSettings.trackGroup[category] then
-        if logEncounters then currentGroup, currentGroupType = {}, nil end
+        if logEncounters then currentGroup, currentGroupType = {}, nil; SaveGroupSession() end
         return 0
     end
 
@@ -29,6 +56,7 @@ function ns.ScanGroupRoster(logEncounters)
     local updated = 0
     local now = time()
     local members = logEncounters and {}
+    local zone, instance = GroupLocation()
 
     for i = 1, finalIndex do
         local unit = prefix .. i
@@ -37,15 +65,19 @@ function ns.ScanGroupRoster(logEncounters)
             local record = ns.RememberPlayer(key, category, now, guid, nil, unit)
             if members and record then
                 local identity = record.guid or key
-                if not members[identity] and (currentGroupType ~= category or not currentGroup[identity]) then
-                    ns.RecordPlayerEncounter(record, category, now)
+                local id = members[identity] or (currentGroupType == category and currentGroup[identity])
+                if type(id) ~= "string" or not (record.encounters and record.encounters[id]) then
+                    id = ns.RecordPlayerEncounter(record, category, now, zone)
                 end
-                members[identity] = true
+                if id then
+                    members[identity] = id
+                    ns.UpdateGroupEncounterLocation(record, id, zone, instance)
+                end
             end
             updated = updated + 1
         end
     end
-    if members then currentGroup, currentGroupType = members, category end
+    if members then currentGroup, currentGroupType = members, category; SaveGroupSession() end
 
     return updated
 end
@@ -53,11 +85,20 @@ end
 local rosterFrame = CreateFrame("Frame")
 rosterFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
 rosterFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-rosterFrame:SetScript("OnEvent", function()
-    -- The database is initialized during ADDON_LOADED.
-    if KnownPlayersDB and KnownPlayersSettings and KnownPlayersSettings.trackGroup then
-        ns.ScanGroupRoster(true)
+rosterFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+rosterFrame:RegisterEvent("ZONE_CHANGED")
+rosterFrame:RegisterEvent("ZONE_CHANGED_INDOORS")
+rosterFrame:SetScript("OnEvent", function(_, event, isInitialLogin, isReloadingUi)
+    if not KnownPlayersDB or not KnownPlayersSettings or not KnownPlayersSettings.trackGroup then return end
+    if event == "PLAYER_ENTERING_WORLD" and not groupReady then
+        groupReady = true
+        local character = ns.CurrentMemoryCharacter()
+        local saved = character and KnownPlayersDB.activeGroupEncounters and KnownPlayersDB.activeGroupEncounters[character]
+        if isReloadingUi == true and type(saved) == "table" and type(saved.members) == "table" then
+            currentGroup, currentGroupType = saved.members, saved.category
+        end
     end
+    if groupReady then ns.ScanGroupRoster(true) end
 end)
 
 local visiblePlayers = {}

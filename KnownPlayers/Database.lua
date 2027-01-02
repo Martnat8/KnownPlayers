@@ -22,16 +22,60 @@ local function GuildMembership(record)
     return type(membership) == "table" and membership or nil
 end
 
+-- One shared identity with independently attributed automatic interaction memory.
+function ns.IsCharacterMemory()
+    return KnownPlayersSettings and KnownPlayersSettings.memoryScope == "character"
+end
+
+function ns.IsSharedPlayerCategory(category)
+    return category == "manual" or category == "avoid" or category == "rival" or category == "guild"
+end
+
+function ns.CurrentMemoryCharacter()
+    return ns.SafePlayerGUID(ns.SafeUnitGUID("player"))
+end
+
+local function CharacterMemory(record, create)
+    local guid = ns.CurrentMemoryCharacter()
+    if not guid or type(record) ~= "table" then return nil end
+    if create then
+        record.characterMemory = record.characterMemory or {}
+        local memory = record.characterMemory[guid] or {firstSeen = {}, lastSeen = {}}
+        record.characterMemory[guid] = memory
+        local key, name = ns.PlayerKeyFromUnit("player")
+        memory.name = ns.SafeString(name) or ns.SafeString(key) or memory.name
+    end
+    return record.characterMemory and record.characterMemory[guid]
+end
+
+function ns.IsEncounterVisible(entry)
+    return not ns.IsCharacterMemory() or ns.IsSharedPlayerCategory(entry.kind)
+        or (entry.character and entry.character == ns.CurrentMemoryCharacter())
+end
+
+function ns.PlayerLastSighting(record)
+    if not ns.IsCharacterMemory() then return record.lastSightingAt end
+    local memory = CharacterMemory(record)
+    return memory and memory.lastSightingAt
+end
+
 function ns.PlayerHasCategory(record, category)
     if type(record) ~= "table" then return false end
     if category == "guild" then return GuildMembership(record) ~= nil end
-    return type(record.categories) == "table" and not not record.categories[category]
+    if type(record.categories) ~= "table" or not record.categories[category] then return false end
+    if not ns.IsCharacterMemory() or ns.IsSharedPlayerCategory(category) then return true end
+    local memory = CharacterMemory(record)
+    return memory ~= nil and memory.lastSeen ~= nil and memory.lastSeen[category] ~= nil
 end
 
 function ns.PlayerCategoryTime(record, category, stamp)
     if category == "guild" then
         local membership = GuildMembership(record)
         return membership and membership[stamp]
+    end
+    if ns.IsCharacterMemory() and not ns.IsSharedPlayerCategory(category) then
+        local memory = CharacterMemory(record)
+        return memory and memory[stamp] and memory[stamp][category]
     end
     local times = record[stamp == "firstSeen" and "categoryFirstSeen" or "categoryLastSeen"]
     return type(times) == "table" and times[category] or nil
@@ -44,14 +88,18 @@ function ns.HasPlayerCategory(record, excludedCategory)
     if GuildMembership(record) then return true end
     for category, present in pairs(record.categories) do
         if present and category ~= "guild" and category ~= excludedCategory
-            and ns.IsPlayerCategory(category) then return true end
+            and ns.IsPlayerCategory(category) and ns.PlayerHasCategory(record, category) then return true end
     end
     return false
 end
 
 function ns.HasStoredPlayerCategory(record, excludedCategory)
-    return ns.HasPlayerCategory(record, excludedCategory) or (type(record) == "table"
-        and type(record.guildMemberships) == "table" and next(record.guildMemberships) ~= nil)
+    if type(record) ~= "table" then return false end
+    if type(record.guildMemberships) == "table" and next(record.guildMemberships) ~= nil then return true end
+    for category, present in pairs(record.categories or {}) do
+        if present and category ~= excludedCategory and ns.IsPlayerCategory(category) then return true end
+    end
+    return false
 end
 
 local function TrimmedText(value)
@@ -59,7 +107,12 @@ local function TrimmedText(value)
 end
 
 local function HasPersonalDetails(record)
-    return record.favorite or TrimmedText(record.note) or TrimmedText(record.tags)
+    return type(record) == "table" and (record.favorite or TrimmedText(record.note) or TrimmedText(record.tags))
+end
+ns.HasSharedPlayerDetails = HasPersonalDetails
+
+function ns.CanAccessPlayerDetails(record)
+    return ns.HasPlayerCategory(record) or not not HasPersonalDetails(record)
 end
 
 local function NormalizeTags(text)
@@ -75,14 +128,14 @@ local function NormalizeTags(text)
 end
 
 function ns.SetPlayerFavorite(key, record, favorite)
-    if KnownPlayersDB.players[key] ~= record or not ns.HasPlayerCategory(record) then return false end
+    if KnownPlayersDB.players[key] ~= record or not ns.CanAccessPlayerDetails(record) then return false end
     record.favorite = favorite and true or nil
     if ns.RefreshPlayerListWindows then ns.RefreshPlayerListWindows(true) end
     return true
 end
 
 function ns.SavePlayerDetails(key, record, note, tags)
-    if KnownPlayersDB.players[key] ~= record or not ns.HasPlayerCategory(record) then return false end
+    if KnownPlayersDB.players[key] ~= record or not ns.CanAccessPlayerDetails(record) then return false end
     record.note = TrimmedText(note)
     record.tags = NormalizeTags(ns.SafeString(tags) or "")
     if ns.RefreshPlayerListWindows then ns.RefreshPlayerListWindows(true) end
@@ -155,6 +208,7 @@ local RETENTION_DEFAULTS = {
 }
 
 local DEFAULT_SETTINGS = {
+    memoryScope = "account",
     categoryRetention = {},
     trackBattleNetAssociations = true,
     showMinimapButton = true,
@@ -267,6 +321,7 @@ function ns.FillKnownPlayersSettingsDefaults(settings)
     settings.showGuildLocationMinimap = nil
     settings.trackInspects = nil
     CopyDefaults(DEFAULT_SETTINGS, settings)
+    if settings.memoryScope ~= "character" then settings.memoryScope = "account" end
     settings.categoryRetention.inspect = nil
     if not ns.IsHealthBarMode(settings.minionHealthBarMode) then settings.minionHealthBarMode = "default" end
     if not ns.IsHealthBarMode(settings.totemHealthBarMode) then settings.totemHealthBarMode = "default" end
@@ -450,7 +505,7 @@ function ns.IsPlayerEncounterKind(kind)
 end
 
 function ns.PlayerEncounterHasCooldown(kind)
-    return ns.IsPlayerEncounterKind(kind) and kind ~= "target" and kind ~= "party" and kind ~= "trade"
+    return ns.IsPlayerEncounterKind(kind) and kind ~= "target" and kind ~= "party" and kind ~= "raid" and kind ~= "trade"
 end
 
 local function KeepLatest(stamps, key, stamp)
@@ -470,19 +525,29 @@ function ns.RecordPlayerEncounter(record, kind, timestamp, zone)
     if not record or not ns.IsPlayerEncounterKind(kind) then return end
     zone = ns.SafeString(zone)
     local isSighting = kind == "sighting" or (kind == "manual" and zone ~= nil)
-    if isSighting then KeepLatest(record, "lastSightingAt", timestamp) end
+    local memory = CharacterMemory(record, true)
+    if isSighting then
+        KeepLatest(record, "lastSightingAt", timestamp)
+        if memory then KeepLatest(memory, "lastSightingAt", timestamp) end
+    end
     if kind == "target" then
         if ns.RefreshPlayerEncounterLog then ns.RefreshPlayerEncounterLog(record, kind) end
         return
     end
-    local times = EncounterTimes(record)
-    record.encounterLastLogged = times
+    local accountTimes = EncounterTimes(record)
+    record.encounterLastLogged = accountTimes
+    local times = accountTimes
+    if memory then
+        memory.encounterLastLogged = memory.encounterLastLogged or {}
+        times = memory.encounterLastLogged
+    end
     if ns.PlayerEncounterHasCooldown(kind) then
         if times[kind] and timestamp - times[kind] < ENCOUNTER_COOLDOWN then
             if isSighting and ns.RefreshPlayerEncounterLog then ns.RefreshPlayerEncounterLog(record, kind) end
             return
         end
         times[kind] = timestamp
+        KeepLatest(accountTimes, kind, timestamp)
     end
     if not encounterSession then
         encounterSession = ("%d:%09d"):format(time(), math.random(0, 999999999))
@@ -492,7 +557,8 @@ function ns.RecordPlayerEncounter(record, kind, timestamp, zone)
     local encounters = type(record.encounters) == "table" and record.encounters or {}
     record.encounters = encounters
     local id = ("%s:%09d"):format(encounterSession, encounterSequence)
-    encounters[id] = {kind = kind, at = timestamp, zone = zone}
+    encounters[id] = {kind = kind, at = timestamp, zone = zone,
+        character = ns.CurrentMemoryCharacter(), characterName = memory and memory.name}
     local oldestID, oldest, count = nil, nil, 0
     for eventID, entry in pairs(encounters) do
         count = count + 1
@@ -502,6 +568,49 @@ function ns.RecordPlayerEncounter(record, kind, timestamp, zone)
     end
     if count > ns.MaxPlayerEncounters then encounters[oldestID] = nil end
     if ns.RefreshPlayerEncounterLog then ns.RefreshPlayerEncounterLog(record, kind) end
+    return id
+end
+
+-- Store the local player's locations, without claiming distant party members
+-- were physically present. Keep an instance separately from travel zones.
+function ns.UpdateGroupEncounterLocation(record, id, zone, instance)
+    local entry = record.encounters and record.encounters[id]
+    if not entry then return end
+    zone, instance = ns.SafeString(zone), ns.SafeString(instance)
+    local changed
+    if zone then
+        entry.zone = entry.zone or zone
+        entry.locations = entry.locations or {}
+        local found
+        for _, location in ipairs(entry.locations) do if location == zone then found = true end end
+        if not found and #entry.locations < 8 then
+            entry.locations[#entry.locations + 1] = zone
+            changed = true
+        end
+    end
+    if instance and entry.instance ~= instance then entry.instance, changed = instance, true end
+    if changed and ns.RefreshPlayerEncounterLog then ns.RefreshPlayerEncounterLog(record, entry.kind) end
+end
+
+local function MergeCharacterMemory(destination, source)
+    if type(source.characterMemory) ~= "table" then return end
+    destination.characterMemory = destination.characterMemory or {}
+    for guid, incoming in pairs(source.characterMemory) do
+        local memory = destination.characterMemory[guid]
+        if not memory then destination.characterMemory[guid] = incoming
+        else
+            memory.name = memory.name or incoming.name
+            memory.firstSeen = memory.firstSeen or {}
+            memory.lastSeen = memory.lastSeen or {}
+            memory.encounterLastLogged = memory.encounterLastLogged or {}
+            for category, stamp in pairs(incoming.firstSeen or {}) do
+                if not memory.firstSeen[category] or stamp < memory.firstSeen[category] then memory.firstSeen[category] = stamp end
+            end
+            for category, stamp in pairs(incoming.lastSeen or {}) do KeepLatest(memory.lastSeen, category, stamp) end
+            for kind, stamp in pairs(incoming.encounterLastLogged or {}) do KeepLatest(memory.encounterLastLogged, kind, stamp) end
+            KeepLatest(memory, "lastSightingAt", incoming.lastSightingAt)
+        end
+    end
 end
 
 local function MergeEncounters(destination, source)
@@ -514,7 +623,27 @@ local function MergeEncounters(destination, source)
     if type(source.encounters) ~= "table" then return end
     local entries = type(destination.encounters) == "table" and destination.encounters or {}
     local ids = {}
-    for id, entry in pairs(source.encounters) do entries[id] = entries[id] or entry end
+    for id, entry in pairs(source.encounters) do
+        local existing = entries[id]
+        if not existing then entries[id] = entry
+        elseif existing.kind == entry.kind and existing.at == entry.at then
+            existing.zone = existing.zone or entry.zone
+            existing.character = existing.character or entry.character
+            existing.characterName = existing.characterName or entry.characterName
+            existing.instance = existing.instance or entry.instance
+            if entry.locations then
+                existing.locations = existing.locations or {}
+                local seen = {}
+                for _, location in ipairs(existing.locations) do seen[location] = true end
+                for _, location in ipairs(entry.locations) do
+                    if not seen[location] and #existing.locations < 8 then
+                        existing.locations[#existing.locations + 1] = location
+                        seen[location] = true
+                    end
+                end
+            end
+        end
+    end
     for id in pairs(entries) do ids[#ids + 1] = id end
     if #ids > ns.MaxPlayerEncounters then
         table.sort(ids, function(a, b)
@@ -533,6 +662,11 @@ local function ClearEncounterKind(record, kind, undo, resetCooldown)
         times[kind] = nil
     end
     record.encounterLastLogged = next(times) and times or nil
+    for _, memory in pairs(record.characterMemory or {}) do
+        if memory.firstSeen then memory.firstSeen[kind] = nil end
+        if memory.lastSeen then memory.lastSeen[kind] = nil end
+        if resetCooldown and memory.encounterLastLogged then memory.encounterLastLogged[kind] = nil end
+    end
     if type(record.encounters) ~= "table" then return end
     for id, entry in pairs(record.encounters) do
         if entry.kind == kind then
@@ -682,6 +816,7 @@ end
 
 MergeInto = function(destination, source, keepDestinationDetails)
     MergeEncounters(destination, source)
+    MergeCharacterMemory(destination, source)
     destination.categories = type(destination.categories) == "table" and destination.categories or {}
     if type(source.categories) == "table" then
         for category, enabled in pairs(source.categories) do
@@ -862,10 +997,17 @@ local function MarkPlayerCategory(record, category, timestamp)
     end
     record.categories[category] = true
     record.categoryLastSeen[category] = timestamp
+    if not ns.IsSharedPlayerCategory(category) then
+        local memory = CharacterMemory(record, true)
+        if memory then
+            memory.firstSeen[category] = memory.firstSeen[category] or timestamp
+            memory.lastSeen[category] = timestamp
+        end
+    end
 end
 
 function ns.PreserveLegacyInspectDetails(record)
-    if not ns.PlayerHasCategory(record, "inspect") or ns.HasStoredPlayerCategory(record)
+    if not (record.categories and record.categories.inspect) or ns.HasStoredPlayerCategory(record)
         or not HasPersonalDetails(record) then return false end
     -- Retire the old flag once so removing or expiring Manual will not bring it back.
     -- Keep the original encounter times in the saved record.
@@ -930,6 +1072,9 @@ function ns.RememberPlayer(name, category, seenAt, guid, realmHint, unit)
     if type(record.categories) ~= "table" then record.categories = {} end
     local timestamp = seenAt or time()
     local addedCategory = not ns.PlayerHasCategory(record, category)
+    local memory = CharacterMemory(record)
+    local addedCharacterCategory = not ns.IsSharedPlayerCategory(category)
+        and (not memory or not (memory.lastSeen and memory.lastSeen[category]))
     if category == "guild" then
         record.guildMemberships = record.guildMemberships or {}
         local memberships = record.guildMemberships
@@ -952,12 +1097,12 @@ function ns.RememberPlayer(name, category, seenAt, guid, realmHint, unit)
     ns.RefreshPlayerAppearance(record, unit)
     if merged then ns.InvalidateIdentityIndex()
     elseif changedIdentity then ns.UpdateIdentityIndex(matchedKey, record)
-    elseif addedCategory and ns.InvalidateBattleNetIndex then ns.InvalidateBattleNetIndex() end
-    if (merged or changedIdentity or addedCategory) and ns.PromotePendingBattleNetObservations then
+    elseif (addedCategory or addedCharacterCategory) and ns.InvalidateBattleNetIndex then ns.InvalidateBattleNetIndex() end
+    if (merged or changedIdentity or addedCategory or addedCharacterCategory) and ns.PromotePendingBattleNetObservations then
         ns.PromotePendingBattleNetObservations()
     end
     if category ~= "guild" and category ~= "party" and category ~= "raid" then
-        local zone = category ~= "target" and unit and ns.GetLocalZone and ns.GetLocalZone()
+        local zone = category ~= "target" and ns.GetLocalZone and ns.GetLocalZone()
         ns.RecordPlayerEncounter(record, category, timestamp, zone)
     end
     return record
@@ -1018,18 +1163,27 @@ local function PrunePlayerRecords(players, retentionByCategory, now)
     for key, record in pairs(players) do
         if type(record) == "table" and type(record.categories) == "table" and not record.favorite then
             local previouslyRemoved = removed
-            local keepDetails = false
             local categoryLastSeen = type(record.categoryLastSeen) == "table" and record.categoryLastSeen
             local categoryFirstSeen = type(record.categoryFirstSeen) == "table" and record.categoryFirstSeen
+            -- Expire each character's automatic memory independently, even if
+            -- another character has refreshed the aggregate category recently.
+            for guid, memory in pairs(record.characterMemory or {}) do
+                for category, stamp in pairs(memory.lastSeen or {}) do
+                    if cutoffs[category] and stamp <= cutoffs[category] then
+                        memory.lastSeen[category] = nil
+                        if memory.firstSeen then memory.firstSeen[category] = nil end
+                        for id, entry in pairs(record.encounters or {}) do
+                            if entry.kind == category and entry.character == guid then record.encounters[id] = nil end
+                        end
+                        removed = removed + 1
+                    end
+                end
+            end
             for category, present in pairs(record.categories) do
                 local cutoff = cutoffs[category]
                 if present and cutoff then
                     local stamp = (categoryLastSeen and categoryLastSeen[category]) or record.lastSeen
                     if type(stamp) == "number" and stamp <= cutoff then
-                        local definition = ns.PlayerCategoryByKey[category]
-                        if category == "whisper" or category == "enemy" or (definition and definition.publicChat) then
-                            keepDetails = true
-                        end
                         record.categories[category] = nil
                         ClearEncounterKind(record, category)
                         if categoryLastSeen then categoryLastSeen[category] = nil end
@@ -1040,7 +1194,7 @@ local function PrunePlayerRecords(players, retentionByCategory, now)
             end
             if removed > previouslyRemoved and not next(record.categories)
                 and not ns.HasStoredPlayerCategory(record) and not record.preservedGuildDetails then
-                if keepDetails and HasPersonalDetails(record) then
+                if HasPersonalDetails(record) then
                     MarkPlayerCategory(record, "manual", now)
                 else
                     players[key] = nil
@@ -1120,11 +1274,11 @@ local function RemovePlayerCategory(key, category, preserveFavorites, undo)
     end
     local preserveDetails = (category == "avoid" or category == "enemy" or category == "rival"
         or (definition and definition.publicChat)) and HasPersonalDetails(record)
-    if (preserveDetails or (preserveFavorites and record.favorite)) and not ns.HasPlayerCategory(record) then
+    if (preserveDetails or (preserveFavorites and record.favorite)) and not ns.HasStoredPlayerCategory(record) then
         MarkPlayerCategory(record, "manual", preserveDetails and time() or record.lastSeen or time())
     end
     if not next(record.categories) and not ns.HasStoredPlayerCategory(record)
-        and not (preserveFavorites and record.preservedGuildDetails) then
+        and not HasPersonalDetails(record) and not (preserveFavorites and record.preservedGuildDetails) then
         if undo then MergeEncounters(undo, record) end
         KnownPlayersDB.players[key] = nil
     end
@@ -1152,8 +1306,17 @@ function ns.RemovePlayerCategory(key, category, undoable)
             saved.guildMemberships = {[activeGuild] = GuildMembership(record)}
         else
             saved.categories[category] = true
-            saved.categoryFirstSeen = {[category] = ns.PlayerCategoryTime(record, category, "firstSeen")}
-            saved.categoryLastSeen = {[category] = ns.PlayerCategoryTime(record, category, "lastSeen")}
+            saved.categoryFirstSeen = {[category] = record.categoryFirstSeen and record.categoryFirstSeen[category]}
+            saved.categoryLastSeen = {[category] = record.categoryLastSeen and record.categoryLastSeen[category]}
+            saved.characterMemory = {}
+            for guid, memory in pairs(record.characterMemory or {}) do
+                if memory.lastSeen and memory.lastSeen[category] then
+                    saved.characterMemory[guid] = {name = memory.name,
+                        firstSeen = {[category] = memory.firstSeen and memory.firstSeen[category]},
+                        lastSeen = {[category] = memory.lastSeen[category]},
+                        encounterLastLogged = {[category] = memory.encounterLastLogged and memory.encounterLastLogged[category]}}
+                end
+            end
         end
     end
     if not RemovePlayerCategory(key, category, nil, saved) then return false end
@@ -1165,7 +1328,7 @@ function ns.RemovePlayerCategory(key, category, undoable)
 end
 
 function ns.SetPlayerAvoided(key, record, avoided)
-    if KnownPlayersDB.players[key] ~= record or not ns.HasPlayerCategory(record)
+    if KnownPlayersDB.players[key] ~= record or not ns.CanAccessPlayerDetails(record)
         or ns.PlayerHasCategory(record, "avoid") == avoided then return false end
     if avoided then
         local now = time()

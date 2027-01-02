@@ -119,6 +119,10 @@ local function Settings(value)
     local fields = {
         categoryRetention = function(durations) return Map(durations, Name, Duration, 64) end,
         trackGroup = Flags, showMinimapButton = Boolean,
+        memoryScope = function(value)
+            if value ~= "account" and value ~= "character" then Invalid() end
+            return value
+        end,
         minimapButtonAngle = function(angle) return Number(angle, 360) end,
         showGuildLocationWorldMap = Boolean, mapLocationCategories = Flags,
         mapSightingSeconds = LocationMemory,
@@ -180,16 +184,32 @@ local function Player(value, localBackup)
     local function TimeMap(value) return Map(value, Name, Stamp, mapLimit) end
     local function Encounters(value)
         return Map(value, Name, function(entry)
-            local copy = Fields(entry, {kind = Name, at = Stamp, zone = Name})
+            local copy = Fields(entry, {kind = Name, at = Stamp, zone = Name,
+                character = Guid, characterName = Name, instance = Name,
+                locations = function(locations)
+                    local copy = Order(locations)
+                    if #copy > 8 then Invalid() end
+                    return copy
+                end})
             if not copy.at or not ns.IsPlayerEncounterKind(copy.kind) then Invalid() end
             return copy
         end, ns.MaxPlayerEncounters)
     end
     local function EncounterTimes(value)
         return Map(value, function(kind)
-            if not ns.PlayerEncounterHasCooldown(Name(kind)) then Invalid() end
+            -- Older builds used a cooldown for raid history.
+            if not ns.PlayerEncounterHasCooldown(Name(kind)) and kind ~= "raid" then Invalid() end
             return kind
         end, Stamp, 64)
+    end
+    local function CharacterMemory(value)
+        return Map(value, Guid, function(memory)
+            local copy = Fields(memory, {name = Name, firstSeen = TimeMap, lastSeen = TimeMap,
+                lastSightingAt = Stamp, encounterLastLogged = EncounterTimes})
+            copy.firstSeen = copy.firstSeen or {}
+            copy.lastSeen = copy.lastSeen or {}
+            return copy
+        end, not localBackup and 128 or nil)
     end
     local player = Fields(value, {
         displayName = Name, surname = Name, realm = Name, guid = Guid, class = Name, classToken = Name,
@@ -197,6 +217,7 @@ local function Player(value, localBackup)
         categories = function(categories) return Map(categories, Name, Boolean, mapLimit) end,
         lastSeen = Stamp, categoryFirstSeen = TimeMap, categoryLastSeen = TimeMap,
         encounters = Encounters, encounterLastLogged = EncounterTimes, lastSightingAt = Stamp,
+        characterMemory = CharacterMemory,
         guildMemberships = function(memberships) return Map(memberships, Name, Membership, membershipLimit) end,
         preservedGuildDetails = Boolean,
     })
